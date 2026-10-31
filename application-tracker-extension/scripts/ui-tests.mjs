@@ -317,6 +317,7 @@ try {
   }
   console.log("PASS UI sends only one explicitly confirmed draft question, cancellation sends nothing and API errors preserve the original preview answer");
   assert.match(await intro.locator(".source").first().textContent(), /AI 草稿/);
+  assert.equal(await intro.locator(".status.is-draft").isVisible(), true, "AI draft remains visibly marked in the compact review group");
   assert.equal(await target.locator('[role="combobox"] .selected-value').textContent(), "");
   assert.equal(await target.locator("#intro").inputValue(), "");
   assert.equal(await target.locator("#school-location").inputValue(), "");
@@ -491,16 +492,18 @@ try {
 
   await expandQuestions();
   if (!await panel.locator("[data-binding]").isVisible()) await panel.locator(".binding > summary").click();
-  await panel.locator("[data-binding]").selectOption("education.bachelor");
-  await panel.waitForFunction(() => document.querySelector('[aria-label="学校名称的答案"]').value === "截图测试本科大学");
+  await panel.locator("[data-binding]").selectOption("education.master");
+  await panel.waitForFunction(() => document.getElementById("message").textContent.includes("已有你手改的答案"));
+  assert.equal(await imageSchool.locator("[data-answer]").inputValue(), "人工核对的本科院校");
+  assert.equal(await panel.locator("[data-binding]").inputValue(), "education.bachelor");
   await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
-  assert.equal(await imageSchool.locator("[data-answer]").inputValue(), "截图测试本科大学");
+  assert.equal(await imageSchool.locator("[data-answer]").inputValue(), "人工核对的本科院校");
   assert.equal(await panel.locator("[data-binding]").inputValue(), "education.bachelor");
   assert.equal(captureCalls, 1); assert.equal(visualRequests.length, 1);
   assert.equal(await target.locator("#image-field").inputValue(), "");
-  console.log("PASS UI a manual education binding survives a fresh DOM scan of a visually labelled field");
+  console.log("PASS UI preserves a visual field's edited answer and education binding rather than silently changing its subject");
   await panel.locator("#fill").click(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
-  assert.equal(await target.locator("#image-field").inputValue(), "截图测试本科大学");
+  assert.equal(await target.locator("#image-field").inputValue(), "人工核对的本科院校");
   assert.equal(await target.locator("#email").inputValue(), profile.email);
   assert.equal(await target.locator("#password").inputValue(), "synthetic-password-secret");
   assert.ok(!JSON.stringify(storage).includes("data:image/"));
@@ -935,7 +938,7 @@ try {
   await alias.locator("[data-selected]").check(); await completePanelAction("#fill");
   assert.equal(await target.locator("#alias-memory").inputValue(), openMemory.answer);
   assert.equal(await target.locator("#broad-text").inputValue(), "");
-  assert.equal(await panel.locator("#countSkip").textContent(), "不填 1");
+  assert.equal(await panel.locator("#countSkip").textContent(), "没资料 1");
   assert.equal(await panel.locator("#barActions #prepare").count(), 0);
   console.log("PASS UI rephrased prose memory stays unselected until checked, and filled answers leave the skip count");
   const broad = panel.locator(".question").filter({ has: panel.getByRole("textbox", { name: broadLabel + "的答案", exact: true }) });
@@ -1029,6 +1032,96 @@ try {
   assert.equal(await target.locator("#permission-name").inputValue(), "");
   changesFault = false;
   console.log("PASS UI keeps a busy poll retryable and displays sanitized read-only diagnostics when polling fails");
+
+  // Actual DOM interactions for stable experience slots and explicit edits.
+  // This adapter owns only fictional profile data; none is read from Chrome.
+  const bindingProfile = { internships: [
+    { companyZh: "示例甲公司", roleZh: "财务实习生" },
+    { companyZh: "示例乙公司", roleZh: "审计实习生" }
+  ] };
+  await writeStorage("local", { "applicationTracker.profile": bindingProfile, "applicationTracker.aiSettings": { enabled: false }, "applicationTracker.assistant.memories.v2": [] });
+  await target.setContent(`<!doctype html><title>示例实习申请</title><form><section><h2>实习经历</h2>${[1, 2, 3].map((number) => `<fieldset id="intern-block-${number}"><legend>实习经历 ${number}</legend><label>实习单位<input id="intern-${number}-company"></label><label>职务<input id="intern-${number}-role"></label></fieldset>`).join("")}</section></form>`);
+  await completePanelAction("#prepare"); await expandQuestions();
+  const bindingChoice = (number) => panel.getByRole("combobox", { name: `实习 ${number}对应的资料`, exact: true });
+  const plannedSiteField = (id) => {
+    const item = storage.session[sessionKey].plan.find((entry) => entry.identity?.id === id);
+    assert.ok(item, `Missing planned control ${id}`);
+    return item;
+  };
+  const previewForSite = (id) => panel.locator(`[data-id="${plannedSiteField(id).fieldId}"]`);
+  assert.equal(await bindingChoice(1).inputValue(), "experience.internship.0");
+  assert.equal(await bindingChoice(2).inputValue(), "experience.internship.1");
+  assert.equal(await bindingChoice(3).inputValue(), "experience.unknown");
+  await bindingChoice(1).selectOption("experience.unknown");
+  await panel.waitForFunction((fieldId) => document.querySelector(`[data-id="${fieldId}"] [data-answer]`)?.value === "", plannedSiteField("intern-1-company").fieldId);
+  assert.equal(await bindingChoice(2).inputValue(), "experience.internship.1");
+  assert.equal(await bindingChoice(3).inputValue(), "experience.unknown");
+  assert.equal(await previewForSite("intern-2-company").locator("[data-answer]").inputValue(), "示例乙公司");
+  assert.equal(await previewForSite("intern-3-company").locator("[data-answer]").inputValue(), "");
+  assert.deepEqual(await target.locator("input").evaluateAll((nodes) => nodes.map((node) => node.value)), ["", "", "", "", "", ""]);
+  console.log("PASS UI deferring the first of three internship blocks preserves later slots and leaves the surplus block unresolved");
+
+  const editedRole = "人工核对的审计岗位";
+  await previewForSite("intern-2-role").locator("[data-answer]").fill(editedRole);
+  await panel.waitForFunction((fieldId) => document.querySelector(`[data-id="${fieldId}"]`)?.classList.contains("needs-review"), plannedSiteField("intern-2-role").fieldId);
+  await bindingChoice(1).selectOption("experience.internship.1");
+  await panel.waitForFunction((fieldId) => document.querySelector(`[data-id="${fieldId}"] [data-answer]`)?.value === "示例乙公司", plannedSiteField("intern-1-company").fieldId);
+  assert.equal(await previewForSite("intern-2-role").locator("[data-answer]").inputValue(), editedRole);
+  assert.equal(await bindingChoice(2).inputValue(), "experience.internship.1");
+  const duplicateWarnings = panel.locator(".binding-note").filter({ hasText: "重复对应，请核对" });
+  assert.equal(await duplicateWarnings.count(), 2);
+  assert.equal(await duplicateWarnings.first().isVisible(), true);
+  for (const width of [320, 420]) {
+    await panel.setViewportSize({ width, height: 1000 });
+    assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+    assert.ok((await bindingChoice(1).boundingBox()).width >= 120, "a duplicate warning must leave enough room to choose the experience");
+  }
+  await bindingChoice(2).selectOption("experience.internship.0");
+  await panel.waitForFunction(() => document.getElementById("message").textContent.includes("已有你手改的答案"));
+  assert.equal(await bindingChoice(2).inputValue(), "experience.internship.1");
+  assert.equal(await previewForSite("intern-2-role").locator("[data-answer]").inputValue(), editedRole);
+  assert.equal(plannedSiteField("intern-2-role").entityId, "experience.internship.1");
+  assert.deepEqual(await target.locator("input").evaluateAll((nodes) => nodes.map((node) => node.value)), ["", "", "", "", "", ""]);
+  console.log("PASS UI keeps edited internship answers with their employer, warns on duplicate choices and rejects silent subject changes");
+
+  const originalBlock = structuredClone(plannedSiteField("intern-2-company"));
+  const originalDocument = storage.session[sessionKey].snapshot.frames[0].documentId;
+  await target.locator("#intern-2-company").fill("网页上的另一家公司");
+  await target.locator("#intern-block-2 legend").evaluate((node) => { node.textContent = "更新后的实习经历"; });
+  await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+  await panel.waitForFunction(() => [...document.querySelectorAll(".binding-note")].some((node) => node.textContent === "请重新确认"));
+  const refreshedBlock = plannedSiteField("intern-2-company");
+  assert.equal(storage.session[sessionKey].snapshot.frames[0].documentId, originalDocument);
+  assert.equal(refreshedBlock.groupId, originalBlock.groupId, "The group sequence is deliberately reused in the same document");
+  assert.equal(refreshedBlock.fieldId, originalBlock.fieldId, "The same DOM control remains in place");
+  assert.equal(await bindingChoice(2).inputValue(), "experience.unknown");
+  assert.equal(await previewForSite("intern-2-role").locator("[data-answer]").inputValue(), "");
+  assert.equal(plannedSiteField("intern-2-role").edited, undefined);
+  assert.equal(await panel.locator(".binding-note").filter({ hasText: "请重新确认" }).first().isVisible(), true);
+  assert.equal(await target.locator("#intern-2-company").inputValue(), "网页上的另一家公司");
+  assert.equal(await target.locator("#intern-2-role").inputValue(), "");
+  assert.deepEqual(storage.local["applicationTracker.profile"], bindingProfile);
+  console.log("PASS UI rejects an old binding and draft after company and heading identity change despite a reused document, control and group number");
+
+  const nameProfile = { fullNameZh: "示例中文姓名", fullName: "Example Applicant" };
+  await writeStorage("local", { "applicationTracker.profile": nameProfile, "applicationTracker.aiSettings": { enabled: false }, "applicationTracker.assistant.memories.v2": [] });
+  await target.setContent('<!doctype html><title>中文申请信息</title><h1>申请人信息</h1><label>英文姓名<input id="english-name"></label>');
+  if (await panel.locator("#language").inputValue() !== "zh") await panel.locator("#language").selectOption("zh");
+  await completePanelAction("#prepare"); await expandQuestions();
+  assert.equal(await panel.getByRole("textbox", { name: "英文姓名的答案", exact: true }).inputValue(), nameProfile.fullName);
+  assert.equal(await target.locator("#english-name").inputValue(), "");
+  await completePanelAction("#fill");
+  assert.equal(await target.locator("#english-name").inputValue(), nameProfile.fullName);
+  await panel.locator("#saveResults").click();
+  assert.match(await panel.locator("#learnList").textContent(), /English/);
+  await panel.locator("#saveLearned").click();
+  await panel.waitForFunction(() => document.getElementById("learnPreview").hidden && !document.getElementById("prepare").disabled);
+  const englishNameMemory = storage.local["applicationTracker.assistant.memories.v2"].find((item) => item.question === "英文姓名");
+  assert.ok(englishNameMemory);
+  assert.equal(englishNameMemory.answer, nameProfile.fullName);
+  assert.equal(englishNameMemory.language, "en");
+  assert.deepEqual(storage.local["applicationTracker.profile"], nameProfile);
+  console.log("PASS UI saves the English-name answer with English memory metadata after filling it on a Chinese page");
   assert.deepEqual(errors, []);
-  console.log("UI integration cases passed: 49 (Chrome API adapter and local AI stub; not live-model validation)");
+  console.log("UI integration cases passed: 53 (Chrome API adapter and local AI stub; not live-model validation)");
 } finally { await browser.close(); await new Promise((r) => server.close(r)); }

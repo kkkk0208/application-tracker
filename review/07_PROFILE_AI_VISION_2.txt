@@ -1,0 +1,969 @@
+
+========================================================================
+FILE: application-tracker-extension/src/memory/memory.js (continued)
+SHA256: 116aba9eac196e1683c18668335d89fe768155db2da47cce9c7386415cd89be7
+L0074 |       await deleteMemory(memory.id); tell("已删除这条问答。");
+L0075 |     } else if (event.target.matches("[data-save]")) {
+L0076 |       const scope = card.querySelector("[data-scope-kind]").value === "global" ? "global" : scopeFor(card.querySelector("[data-scope]").value.trim());
+L0077 |       if (!scope) throw new Error("请粘贴有效的申请链接");
+L0078 |       const expected = Object.fromEntries(["question", "answer", "language", "entityId", "scope", "updatedAt"].filter((key) => Object.hasOwn(memory, key)).map((key) => [key, memory[key]]));
+L0079 |       await saveMemory({ ...memory, question: card.querySelector("[data-question]").value.trim(), answer: card.querySelector("[data-answer]").value.trim(), language: card.querySelector("[data-language]").value, entityId: card.querySelector("[data-entity]").value, scope }, expected);
+L0080 |       tell("已确认保存。个人信息保持原样。");
+L0081 |     } else return;
+L0082 |     await render();
+L0083 |   } finally { saving = false; }
+L0084 | }));
+L0085 | 
+L0086 | function downloadBackup(backup) {
+L0087 |   const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+L0088 |   const link = document.createElement("a"); link.href = url; link.download = `application-tracker-backup-${toDateInputValue()}.json`; link.click();
+L0089 |   setTimeout(() => URL.revokeObjectURL(url), 10000);
+L0090 | }
+L0091 | $("exportBackup").addEventListener("click", run(async () => {
+L0092 |   downloadBackup(await requestStorageMutation({ operation: "backup.export" }));
+L0093 |   tell("已导出投递记录、个人资料与问答记忆；备份不包含 API Key。");
+L0094 | }));
+L0095 | async function refreshRecovery() {
+L0096 |   const recovery = await requestStorageMutation({ operation: "backup.recovery" });
+L0097 |   $("restoreRecovery").hidden = !recovery;
+L0098 |   if (recovery) $("restoreRecovery").title = `恢复点时间：${new Date(recovery.exportedAt).toLocaleString()}`;
+L0099 | }
+L0100 | async function showBackupPreview() {
+L0101 |   if (!pendingBackup) return;
+L0102 |   const revision = ++previewRevision;
+L0103 |   $("confirmRestore").disabled = true; preview = null;
+L0104 |   const next = await requestStorageMutation({ operation: "backup.preview", backup: pendingBackup, mode: $("restoreMode").value });
+L0105 |   if (revision !== previewRevision) return;
+L0106 |   preview = next; $("backupPreview").hidden = false;
+L0107 |   $("backupSummary").textContent = `${next.partial ? "旧版资料备份（不含投递记录）" : "完整备份"} · ${new Date(next.exportedAt).toLocaleString()}。备份包含 ${next.incomingRecords} 条投递、${next.incomingMemories} 条问答和 ${next.incomingLegacy} 条旧问答；恢复后共 ${next.resultRecords} 条投递、${next.resultMemories} 条问答。`;
+L0108 |   $("restoreDescription").textContent = next.mode === "replace"
+L0109 |     ? `${next.partial ? "替换个人资料与问答，保留现有投递记录。" : "用此备份替换全部投递记录、个人资料与问答。"}恢复前会在本机保存一个完整恢复点。`
+L0110 |     : `合并时，相同 ID 保留现有内容（本次 ${next.conflictCount} 项）。${next.profileKept ? "当前已有个人资料，整份保留。" : "当前资料为空，将导入备份中的资料。"}${next.profileConflict ? "备份资料与当前资料不同，新加入的问答将设为待核对，避免经历对应错误。" : ""}恢复前会在本机保存一个完整恢复点。`;
+L0111 |   $("confirmRestore").disabled = false;
+L0112 | }
+L0113 | $("importBackup").addEventListener("change", run(async (event) => {
+L0114 |   const file = event.target.files?.[0]; event.target.value = "";
+L0115 |   if (!file) return;
+L0116 |   pendingBackup = null; preview = null; previewRevision++; $("backupPreview").hidden = true;
+L0117 |   if (file.size > MAX_BACKUP_BYTES) throw new Error("备份文件超过 20 MB，请选择插件导出的 JSON 备份");
+L0118 |   let value; try { value = JSON.parse(await file.text()); } catch { throw new Error("无法读取 JSON，请选择插件导出的备份文件"); }
+L0119 |   validateBackup(value);
+L0120 |   pendingBackup = value; $("restoreMode").value = "merge"; await showBackupPreview();
+L0121 | }));
+L0122 | $("restoreMode").addEventListener("change", run(showBackupPreview));
+L0123 | $("refreshPreview").addEventListener("click", run(showBackupPreview));
+L0124 | $("cancelRestore").addEventListener("click", () => { pendingBackup = null; preview = null; previewRevision++; $("backupPreview").hidden = true; });
+L0125 | $("restoreRecovery").addEventListener("click", run(async () => {
+L0126 |   pendingBackup = await requestStorageMutation({ operation: "backup.recovery" });
+L0127 |   if (!pendingBackup) throw new Error("当前没有导入前恢复点");
+L0128 |   $("restoreMode").value = "replace"; await showBackupPreview(); $("backupPreview").scrollIntoView({ behavior: "smooth" });
+L0129 | }));
+L0130 | $("confirmRestore").addEventListener("click", run(async () => {
+L0131 |   if (!pendingBackup || !preview || saving) return;
+L0132 |   saving = true; $("confirmRestore").disabled = true;
+L0133 |   try {
+L0134 |     await requestStorageMutation({ operation: "backup.import", backup: pendingBackup, mode: preview.mode, currentVersion: preview.currentVersion });
+L0135 |     pendingBackup = null; preview = null; $("backupPreview").hidden = true;
+L0136 |     await render(); await refreshRecovery();
+L0137 |     tell("恢复完成。导入前的资料已保存在本机，可点击“导入前恢复点”再次预览并恢复。");
+L0138 |   } catch (error) {
+L0139 |     preview = null; throw new Error(`${error.message}。请点击“重新预览”核对后继续。`);
+L0140 |   } finally { saving = false; }
+L0141 | }));
+L0142 | chrome.storage.onChanged.addListener((changes, area) => {
+L0143 |   if (area !== "local") return;
+L0144 |   if (changes[RECOVERY_KEY]) refreshRecovery().catch((error) => tell(error.message));
+L0145 |   if (!changes[MEMORY_KEY] || saving) return;
+L0146 |   if ($("memoryList").querySelector("details[open]")) { $("refreshMemories").hidden = false; tell("问答已在另一页面更新。当前编辑内容已保留，保存时会检查冲突；也可刷新列表。"); }
+L0147 |   else render().catch((error) => tell(error.message));
+L0148 | });
+L0149 | run(async () => { await render(); await refreshRecovery(); })();
+
+========================================================================
+FILE: application-tracker-extension/src/profile.js
+SHA256: 8529ba7bc4d40cdb8381442323aed016d5e9ab256db6565ff17bc91f93775f60
+L0001 | export const COMMON_ANSWER_FIELDS = [
+L0002 |   "visaSponsorship",
+L0003 |   "rightToWork",
+L0004 |   "expectedSalary",
+L0005 |   "earliestStartDate",
+L0006 |   "currentLocation",
+L0007 |   "relocation",
+L0008 |   "languageAbility",
+L0009 |   "whyRole",
+L0010 |   "whyCompany",
+L0011 |   "selfIntroduction"
+L0012 | ];
+L0013 | 
+L0014 | export const PROFILE_FIELDS = [
+L0015 |   "fullName",
+L0016 |   "fullNameZh",
+L0017 |   "englishName",
+L0018 |   "phone",
+L0019 |   "email",
+L0020 |   "masterUniversity",
+L0021 |   "masterUniversityZh",
+L0022 |   "masterDegree",
+L0023 |   "masterDegreeZh",
+L0024 |   "masterMajor",
+L0025 |   "masterMajorZh",
+L0026 |   "masterStartDate",
+L0027 |   "masterGraduationDate",
+L0028 |   "bachelorUniversity",
+L0029 |   "bachelorUniversityZh",
+L0030 |   "bachelorDegree",
+L0031 |   "bachelorDegreeZh",
+L0032 |   "bachelorMajor",
+L0033 |   "bachelorMajorZh",
+L0034 |   "bachelorStartDate",
+L0035 |   "bachelorGraduationDate",
+L0036 |   "internships",
+L0037 |   "commonAnswers",
+L0038 |   "linkedin",
+L0039 |   "github",
+L0040 |   "website"
+L0041 | ];
+L0042 | 
+L0043 | export function emptyCommonAnswers() {
+L0044 |   return Object.fromEntries(COMMON_ANSWER_FIELDS.map((field) => [field, { zh: "", en: "" }]));
+L0045 | }
+L0046 | 
+L0047 | export function emptyProfile() {
+L0048 |   return Object.fromEntries(PROFILE_FIELDS.map((field) => {
+L0049 |     if (field === "internships") return [field, []];
+L0050 |     if (field === "commonAnswers") return [field, emptyCommonAnswers()];
+L0051 |     return [field, ""];
+L0052 |   }));
+L0053 | }
+L0054 | 
+L0055 | export function normalizeProfile(profile = {}) {
+L0056 |   const normalized = emptyProfile();
+L0057 |   for (const field of PROFILE_FIELDS) {
+L0058 |     if (field === "internships") {
+L0059 |       normalized[field] = normalizeInternships(profile[field]);
+L0060 |     } else if (field === "commonAnswers") {
+L0061 |       normalized[field] = normalizeCommonAnswers(profile[field]);
+L0062 |     } else {
+L0063 |       normalized[field] = stringValue(profile[field]);
+L0064 |     }
+L0065 |   }
+L0066 | 
+L0067 |   normalized.masterUniversity ||= stringValue(profile.university);
+L0068 |   normalized.masterDegree ||= stringValue(profile.degree);
+L0069 |   normalized.masterMajor ||= stringValue(profile.major);
+L0070 |   normalized.masterGraduationDate ||= stringValue(profile.graduationDate);
+L0071 | 
+L0072 |   return normalized;
+L0073 | }
+L0074 | 
+L0075 | export function profileHasUsableFields(profile) {
+L0076 |   return Object.values(normalizeProfile(profile)).some(hasUsableValue);
+L0077 | }
+L0078 | 
+L0079 | function hasUsableValue(value) {
+L0080 |   if (Array.isArray(value)) return value.length > 0;
+L0081 |   if (value && typeof value === "object") {
+L0082 |     return Object.values(value).some(hasUsableValue);
+L0083 |   }
+L0084 |   return Boolean(value);
+L0085 | }
+L0086 | 
+L0087 | function stringValue(value) {
+L0088 |   return value == null ? "" : String(value).trim();
+L0089 | }
+L0090 | 
+L0091 | function normalizeCommonAnswers(value) {
+L0092 |   const normalized = emptyCommonAnswers();
+L0093 |   if (!value || typeof value !== "object") return normalized;
+L0094 | 
+L0095 |   for (const field of COMMON_ANSWER_FIELDS) {
+L0096 |     const entry = value[field];
+L0097 |     if (entry && typeof entry === "object") {
+L0098 |       normalized[field] = {
+L0099 |         zh: stringValue(entry.zh),
+L0100 |         en: stringValue(entry.en)
+L0101 |       };
+L0102 |     } else {
+L0103 |       normalized[field] = {
+L0104 |         zh: stringValue(entry),
+L0105 |         en: ""
+L0106 |       };
+L0107 |     }
+L0108 |   }
+L0109 | 
+L0110 |   return normalized;
+L0111 | }
+L0112 | 
+L0113 | function normalizeInternships(value) {
+L0114 |   if (typeof value === "string") {
+L0115 |     return normalizeInternships([parseLegacyInternship(value)]);
+L0116 |   }
+L0117 |   if (!Array.isArray(value)) return [];
+L0118 |   return value
+L0119 |     .map((item) => ({
+L0120 |       company: stringValue(item?.company),
+L0121 |       companyZh: stringValue(item?.companyZh),
+L0122 |       role: stringValue(item?.role),
+L0123 |       roleZh: stringValue(item?.roleZh),
+L0124 |       period: stringValue(item?.period),
+L0125 |       description: stringValue(item?.description),
+L0126 |       descriptionZh: stringValue(item?.descriptionZh)
+L0127 |     }))
+L0128 |     .filter((item) => Object.values(item).some(Boolean));
+L0129 | }
+L0130 | 
+L0131 | function parseLegacyInternship(value) {
+L0132 |   const [company = "", role = "", period = "", ...descriptionParts] = String(value).split("|");
+L0133 |   return {
+L0134 |     company,
+L0135 |     role,
+L0136 |     period,
+L0137 |     description: descriptionParts.join("|")
+L0138 |   };
+L0139 | }
+
+========================================================================
+FILE: application-tracker-extension/src/profile/profile.css
+SHA256: 15e3c25d31ceb8900baadd912e6735dd062a6b20e3cbe4affedfe49644661ffc
+L0001 | * {
+L0002 |   box-sizing: border-box;
+L0003 | }
+L0004 | 
+L0005 | body {
+L0006 |   margin: 0;
+L0007 |   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+L0008 |   color: #202124;
+L0009 |   background: #f8fafc;
+L0010 | }
+L0011 | 
+L0012 | [hidden] {
+L0013 |   display: none !important;
+L0014 | }
+L0015 | 
+L0016 | .profile-shell {
+L0017 |   max-width: 920px;
+L0018 |   margin: 0 auto;
+L0019 |   padding: 24px;
+L0020 | }
+L0021 | 
+L0022 | .page-header {
+L0023 |   display: flex;
+L0024 |   align-items: flex-start;
+L0025 |   justify-content: space-between;
+L0026 |   gap: 16px;
+L0027 |   margin-bottom: 18px;
+L0028 | }
+L0029 | 
+L0030 | h1,
+L0031 | h2,
+L0032 | p {
+L0033 |   margin: 0;
+L0034 | }
+L0035 | 
+L0036 | h1 {
+L0037 |   font-size: 24px;
+L0038 | }
+L0039 | 
+L0040 | h2 {
+L0041 |   font-size: 17px;
+L0042 | }
+L0043 | 
+L0044 | p {
+L0045 |   margin-top: 6px;
+L0046 |   color: #475569;
+L0047 |   font-size: 14px;
+L0048 | }
+L0049 | 
+L0050 | a {
+L0051 |   color: #1a73e8;
+L0052 |   font-weight: 700;
+L0053 |   text-decoration: none;
+L0054 | }
+L0055 | 
+L0056 | form {
+L0057 |   display: grid;
+L0058 |   gap: 14px;
+L0059 | }
+L0060 | 
+L0061 | .profile-tabs {
+L0062 |   display: inline-flex;
+L0063 |   gap: 4px;
+L0064 |   width: fit-content;
+L0065 |   border: 1px solid #cbd5e1;
+L0066 |   border-radius: 8px;
+L0067 |   padding: 4px;
+L0068 |   background: white;
+L0069 | }
+L0070 | 
+L0071 | .profile-tab {
+L0072 |   border: 0;
+L0073 |   border-radius: 6px;
+L0074 |   padding: 8px 12px;
+L0075 |   color: #475569;
+L0076 |   background: transparent;
+L0077 | }
+L0078 | 
+L0079 | .profile-tab.active {
+L0080 |   color: white;
+L0081 |   background: #166534;
+L0082 | }
+L0083 | 
+L0084 | .profile-panel {
+L0085 |   display: grid;
+L0086 |   gap: 14px;
+L0087 | }
+L0088 | 
+L0089 | .form-section {
+L0090 |   border: 1px solid #e2e8f0;
+L0091 |   border-radius: 8px;
+L0092 |   padding: 16px;
+L0093 |   background: white;
+L0094 | }
+L0095 | 
+L0096 | .field-grid {
+L0097 |   display: grid;
+L0098 |   grid-template-columns: repeat(2, minmax(0, 1fr));
+L0099 |   gap: 12px;
+L0100 |   margin-top: 12px;
+L0101 | }
+L0102 | 
+L0103 | label {
+L0104 |   display: grid;
+L0105 |   gap: 5px;
+L0106 |   font-size: 13px;
+L0107 |   font-weight: 700;
+L0108 | }
+L0109 | 
+L0110 | input {
+L0111 |   width: 100%;
+L0112 |   border: 1px solid #cbd5e1;
+L0113 |   border-radius: 6px;
+L0114 |   padding: 9px;
+L0115 |   font: inherit;
+L0116 |   background: white;
+L0117 | }
+L0118 | 
+L0119 | textarea {
+L0120 |   width: 100%;
+L0121 |   min-height: 88px;
+L0122 |   border: 1px solid #cbd5e1;
+L0123 |   border-radius: 6px;
+L0124 |   padding: 9px;
+L0125 |   font: inherit;
+L0126 |   resize: vertical;
+L0127 |   background: white;
+L0128 | }
+L0129 | 
+L0130 | .section-title-row,
+L0131 | .internship-header {
+L0132 |   display: flex;
+L0133 |   align-items: center;
+L0134 |   justify-content: space-between;
+L0135 |   gap: 12px;
+L0136 | }
+L0137 | 
+L0138 | .internship-list {
+L0139 |   display: grid;
+L0140 |   gap: 12px;
+L0141 |   margin-top: 12px;
+L0142 | }
+L0143 | 
+L0144 | .internship-card {
+L0145 |   display: grid;
+L0146 |   gap: 12px;
+L0147 |   border: 1px solid #e2e8f0;
+L0148 |   border-radius: 8px;
+L0149 |   padding: 12px;
+L0150 |   background: #f8fafc;
+L0151 | }
+L0152 | 
+L0153 | .internship-card h3 {
+L0154 |   margin: 0;
+L0155 |   font-size: 15px;
+L0156 | }
+L0157 | 
+L0158 | .internship-card h4 {
+L0159 |   margin: 0 0 10px;
+L0160 |   font-size: 14px;
+L0161 | }
+L0162 | 
+L0163 | .internship-language-grid {
+L0164 |   display: grid;
+L0165 |   grid-template-columns: repeat(2, minmax(0, 1fr));
+L0166 |   gap: 12px;
+L0167 | }
+L0168 | 
+L0169 | .actions {
+L0170 |   display: flex;
+L0171 |   align-items: center;
+L0172 |   gap: 12px;
+L0173 | }
+L0174 | 
+L0175 | button {
+L0176 |   border: 0;
+L0177 |   border-radius: 6px;
+L0178 |   padding: 10px 14px;
+L0179 |   font: inherit;
+L0180 |   font-weight: 800;
+L0181 |   color: white;
+L0182 |   background: #166534;
+L0183 |   cursor: pointer;
+L0184 | }
+L0185 | 
+L0186 | .secondary-button,
+L0187 | .remove-internship-button {
+L0188 |   border: 1px solid #cbd5e1;
+L0189 |   color: #111827;
+L0190 |   background: white;
+L0191 | }
+L0192 | 
+L0193 | .remove-internship-button {
+L0194 |   padding: 7px 10px;
+L0195 | }
+L0196 | 
+L0197 | .message {
+L0198 |   border-radius: 6px;
+L0199 |   padding: 8px 10px;
+L0200 |   color: #14532d;
+L0201 |   font-size: 13px;
+L0202 |   font-weight: 700;
+L0203 |   background: #dcfce7;
+L0204 | }
+L0205 | 
+L0206 | .profile-memory-preview {
+L0207 |   display: grid;
+L0208 |   gap: 12px;
+L0209 |   border: 1px solid #bbf7d0;
+L0210 |   border-radius: 8px;
+L0211 |   padding: 16px;
+L0212 |   background: #f0fdf4;
+L0213 | }
+L0214 | 
+L0215 | .profile-memory-preview header {
+L0216 |   display: flex;
+L0217 |   align-items: flex-start;
+L0218 |   justify-content: space-between;
+L0219 |   gap: 12px;
+L0220 | }
+L0221 | 
+L0222 | .profile-memory-preview header span {
+L0223 |   color: #166534;
+L0224 |   font-size: 12px;
+L0225 |   font-weight: 800;
+L0226 |   white-space: nowrap;
+L0227 | }
+L0228 | 
+L0229 | .profile-memory-grid {
+L0230 |   display: grid;
+L0231 |   grid-template-columns: repeat(2, minmax(0, 1fr));
+L0232 |   gap: 10px;
+L0233 | }
+L0234 | 
+L0235 | .profile-memory-grid article {
+L0236 |   display: grid;
+L0237 |   gap: 4px;
+L0238 |   border: 1px solid #dcfce7;
+L0239 |   border-radius: 8px;
+L0240 |   padding: 10px;
+L0241 |   background: white;
+L0242 | }
+L0243 | 
+L0244 | .profile-memory-grid strong {
+L0245 |   font-size: 13px;
+L0246 | }
+L0247 | 
+L0248 | .profile-memory-grid small {
+L0249 |   color: #64748b;
+L0250 |   font-size: 11px;
+L0251 | }
+L0252 | 
+L0253 | .profile-memory-grid p {
+L0254 |   overflow-wrap: anywhere;
+L0255 | }
+L0256 | 
+L0257 | .profile-memory-debug {
+L0258 |   display: grid;
+L0259 |   gap: 8px;
+L0260 |   border: 1px solid #fde68a;
+L0261 |   border-radius: 8px;
+L0262 |   padding: 12px;
+L0263 |   background: #fffbeb;
+L0264 | }
+L0265 | 
+L0266 | .profile-memory-debug h3 {
+L0267 |   margin: 0;
+L0268 |   font-size: 14px;
+L0269 | }
+L0270 | 
+L0271 | .profile-memory-debug pre {
+L0272 |   max-height: 220px;
+L0273 |   margin: 0;
+L0274 |   overflow: auto;
+L0275 |   white-space: pre-wrap;
+L0276 |   overflow-wrap: anywhere;
+L0277 |   color: #334155;
+L0278 |   font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+L0279 | }
+L0280 | 
+L0281 | @media (max-width: 720px) {
+L0282 |   .page-header {
+L0283 |     display: grid;
+L0284 |   }
+L0285 | 
+L0286 |   .field-grid {
+L0287 |     grid-template-columns: 1fr;
+L0288 |   }
+L0289 | 
+L0290 |   .internship-language-grid {
+L0291 |     grid-template-columns: 1fr;
+L0292 |   }
+L0293 | 
+L0294 |   .profile-memory-grid {
+L0295 |     grid-template-columns: 1fr;
+L0296 |   }
+L0297 | }
+
+========================================================================
+FILE: application-tracker-extension/src/profile/profile.html
+SHA256: 9f822d47b594726e1d2151a40f84c56a1afb994c14d5835964f58752d19bbbfa
+L0001 | <!doctype html>
+L0002 | <html lang="zh-CN">
+L0003 |   <head>
+L0004 |     <meta charset="utf-8" />
+L0005 |     <meta name="viewport" content="width=device-width, initial-scale=1" />
+L0006 |     <title>个人信息</title>
+L0007 |     <link rel="stylesheet" href="./profile.css" />
+L0008 |   </head>
+L0009 |   <body>
+L0010 |     <main class="profile-shell">
+L0011 |       <header class="page-header">
+L0012 |         <div>
+L0013 |           <h1>个人信息</h1>
+L0014 |           <p>这些信息只保存在本机浏览器里，用于手动填入或复制到申请表。</p>
+L0015 |         </div>
+L0016 |         <a href="../records/records.html">返回投递记录</a>
+L0017 |       </header>
+L0018 | 
+L0019 |       <form id="profileForm" novalidate>
+L0020 |         <nav class="profile-tabs" aria-label="个人信息语言切换">
+L0021 |           <button class="profile-tab active" type="button" data-profile-tab="zh">中文信息</button>
+L0022 |           <button class="profile-tab" type="button" data-profile-tab="en">English Info</button>
+L0023 |         </nav>
+L0024 | 
+L0025 |         <section class="profile-panel" data-profile-panel="zh">
+L0026 |           <section class="form-section">
+L0027 |             <h2>基础信息</h2>
+L0028 |             <div class="field-grid">
+L0029 |               <label>中文姓名 <input name="fullNameZh" /></label>
+L0030 |               <label>电话 <input name="phone" autocomplete="tel" /></label>
+L0031 |               <label>邮箱 <input name="email" type="email" autocomplete="email" /></label>
+L0032 |               <label>LinkedIn <input name="linkedin" type="url" /></label>
+L0033 |               <label>GitHub <input name="github" type="url" /></label>
+L0034 |               <label>个人网站 <input name="website" type="url" /></label>
+L0035 |             </div>
+L0036 |           </section>
+L0037 | 
+L0038 |           <section class="form-section">
+L0039 |             <h2>硕士教育</h2>
+L0040 |             <div class="field-grid">
+L0041 |               <label>中文学校 <input name="masterUniversityZh" /></label>
+L0042 |               <label>中文学历 <input name="masterDegreeZh" placeholder="硕士" /></label>
+L0043 |               <label>中文专业 <input name="masterMajorZh" /></label>
+L0044 |               <label>入学时间 <input name="masterStartDate" placeholder="2025-09" /></label>
+L0045 |               <label>毕业时间 <input name="masterGraduationDate" placeholder="2026-06" /></label>
+L0046 |             </div>
+L0047 |           </section>
+L0048 | 
+L0049 |           <section class="form-section">
+L0050 |             <h2>本科教育</h2>
+L0051 |             <div class="field-grid">
+L0052 |               <label>中文学校 <input name="bachelorUniversityZh" /></label>
+L0053 |               <label>中文学历 <input name="bachelorDegreeZh" placeholder="本科" /></label>
+L0054 |               <label>中文专业 <input name="bachelorMajorZh" /></label>
+L0055 |               <label>入学时间 <input name="bachelorStartDate" placeholder="2021-09" /></label>
+L0056 |               <label>毕业时间 <input name="bachelorGraduationDate" placeholder="2025-06" /></label>
+L0057 |             </div>
+L0058 |           </section>
+L0059 | 
+L0060 |           <section class="form-section">
+L0061 |             <div class="section-title-row">
+L0062 |               <h2>实习经历</h2>
+L0063 |               <button class="secondary-button" type="button" data-action="add-internship">+ 添加实习</button>
+L0064 |             </div>
+L0065 |             <div id="zhInternshipList" class="internship-list" data-internship-list="zh"></div>
+L0066 |           </section>
+L0067 | 
+L0068 |           <section class="form-section">
+L0069 |             <h2>常见申请问题</h2>
+L0070 |             <div class="field-grid">
+L0071 |               <label>是否需要签证赞助 <input data-common-answer="visaSponsorship" data-common-language="zh" placeholder="例如：不需要" /></label>
+L0072 |               <label>工作资格 <input data-common-answer="rightToWork" data-common-language="zh" placeholder="例如：拥有香港工作资格" /></label>
+L0073 |               <label>期望薪资 <input data-common-answer="expectedSalary" data-common-language="zh" placeholder="例如：面议" /></label>
+L0074 |               <label>最早到岗时间 <input data-common-answer="earliestStartDate" data-common-language="zh" placeholder="例如：2026年8月" /></label>
+L0075 |               <label>当前所在地 <input data-common-answer="currentLocation" data-common-language="zh" placeholder="例如：香港" /></label>
+L0076 |               <label>是否愿意搬迁 <input data-common-answer="relocation" data-common-language="zh" placeholder="例如：愿意" /></label>
+L0077 |               <label>语言能力 <input data-common-answer="languageAbility" data-common-language="zh" placeholder="例如：普通话、英语、粤语" /></label>
+L0078 |               <label>为什么选择这个岗位 <textarea data-common-answer="whyRole" data-common-language="zh"></textarea></label>
+L0079 |               <label>为什么选择这家公司 <textarea data-common-answer="whyCompany" data-common-language="zh"></textarea></label>
+L0080 |               <label>自我介绍 <textarea data-common-answer="selfIntroduction" data-common-language="zh"></textarea></label>
+L0081 |             </div>
+L0082 |           </section>
+L0083 |         </section>
+L0084 | 
+L0085 |         <section class="profile-panel" data-profile-panel="en" hidden>
+L0086 |           <section class="form-section">
+L0087 |             <h2>Basic Info</h2>
+L0088 |             <div class="field-grid">
+L0089 |               <label>Full name <input name="fullName" autocomplete="name" /></label>
+L0090 |               <label>Preferred name <input name="englishName" /></label>
+L0091 |               <label>Phone <input name="phoneMirror" autocomplete="tel" /></label>
+L0092 |               <label>Email <input name="emailMirror" type="email" autocomplete="email" /></label>
+L0093 |               <label>LinkedIn <input name="linkedinMirror" type="url" /></label>
+L0094 |               <label>GitHub <input name="githubMirror" type="url" /></label>
+L0095 |               <label>Website <input name="websiteMirror" type="url" /></label>
+L0096 |             </div>
+L0097 |           </section>
+L0098 | 
+L0099 |           <section class="form-section">
+L0100 |             <h2>Master Education</h2>
+L0101 |             <div class="field-grid">
+L0102 |               <label>University <input name="masterUniversity" /></label>
+L0103 |               <label>Degree <input name="masterDegree" placeholder="Master" /></label>
+L0104 |               <label>Major <input name="masterMajor" /></label>
+L0105 |               <label>Start date <input name="masterStartDateMirror" placeholder="2025-09" /></label>
+L0106 |               <label>Graduation date <input name="masterGraduationDateMirror" placeholder="2026-06" /></label>
+L0107 |             </div>
+L0108 |           </section>
+L0109 | 
+L0110 |           <section class="form-section">
+L0111 |             <h2>Bachelor Education</h2>
+L0112 |             <div class="field-grid">
+L0113 |               <label>University <input name="bachelorUniversity" /></label>
+L0114 |               <label>Degree <input name="bachelorDegree" placeholder="Bachelor" /></label>
+L0115 |               <label>Major <input name="bachelorMajor" /></label>
+L0116 |               <label>Start date <input name="bachelorStartDateMirror" placeholder="2021-09" /></label>
+L0117 |               <label>Graduation date <input name="bachelorGraduationDateMirror" placeholder="2025-06" /></label>
+L0118 |             </div>
+L0119 |           </section>
+L0120 | 
+L0121 |           <section class="form-section">
+L0122 |             <div class="section-title-row">
+L0123 |               <h2>Internship Experience</h2>
+L0124 |               <button class="secondary-button" type="button" data-action="add-internship">+ Add Internship</button>
+L0125 |             </div>
+L0126 |             <div id="enInternshipList" class="internship-list" data-internship-list="en"></div>
+L0127 |           </section>
+L0128 | 
+L0129 |           <section class="form-section">
+L0130 |             <h2>Common Application Questions</h2>
+L0131 |             <div class="field-grid">
+L0132 |               <label>Visa Sponsorship <input data-common-answer="visaSponsorship" data-common-language="en" placeholder="e.g. No" /></label>
+L0133 |               <label>Right to Work <input data-common-answer="rightToWork" data-common-language="en" placeholder="e.g. Authorized to work in Hong Kong" /></label>
+L0134 |               <label>Expected Salary <input data-common-answer="expectedSalary" data-common-language="en" placeholder="e.g. Negotiable" /></label>
+L0135 |               <label>Earliest Start Date <input data-common-answer="earliestStartDate" data-common-language="en" placeholder="e.g. August 2026" /></label>
+L0136 |               <label>Current Location <input data-common-answer="currentLocation" data-common-language="en" placeholder="e.g. Hong Kong" /></label>
+L0137 |               <label>Relocation <input data-common-answer="relocation" data-common-language="en" placeholder="e.g. Yes" /></label>
+L0138 |               <label>Language Ability <input data-common-answer="languageAbility" data-common-language="en" placeholder="e.g. Mandarin, English, Cantonese" /></label>
+L0139 |               <label>Why This Role <textarea data-common-answer="whyRole" data-common-language="en"></textarea></label>
+L0140 |               <label>Why This Company <textarea data-common-answer="whyCompany" data-common-language="en"></textarea></label>
+L0141 |               <label>Self Introduction <textarea data-common-answer="selfIntroduction" data-common-language="en"></textarea></label>
+L0142 |             </div>
+L0143 |           </section>
+L0144 |         </section>
+L0145 | 
+L0146 |         <div class="actions">
+L0147 |           <button type="submit">保存个人信息</button>
+L0148 |           <a href="../memory/memory.html">备份与恢复资料</a>
+L0149 |           <span id="message" class="message" hidden></span>
+L0150 |         </div>
+L0151 |         <p>保存后申请助手会自动读取个人资料，无需另行生成 AI 信息库。</p>
+L0152 |       </form>
+L0153 |     </main>
+L0154 |     <script type="module" src="./profile.js"></script>
+L0155 |   </body>
+L0156 | </html>
+
+========================================================================
+FILE: application-tracker-extension/src/profile/profile.js
+SHA256: 9dc576a90b0e97d5070e2ff1da076a95369f01614e92fa0e16a9be05fb14d0d0
+L0001 | import { getProfile, saveProfile } from "../storage.js";
+L0002 | 
+L0003 | const form = document.querySelector("#profileForm");
+L0004 | const message = document.querySelector("#message");
+L0005 | const internshipLists = {
+L0006 |   zh: document.querySelector("#zhInternshipList"),
+L0007 |   en: document.querySelector("#enInternshipList")
+L0008 | };
+L0009 | 
+L0010 | init();
+L0011 | 
+L0012 | async function init() {
+L0013 |   setFormValues(await getProfile());
+L0014 |   form.addEventListener("submit", handleSubmit);
+L0015 |   form.addEventListener("click", handleFormClick);
+L0016 |   form.addEventListener("input", handleFormInput);
+L0017 |   bindMirrorInputs();
+L0018 |   document.querySelectorAll(".profile-tab").forEach((button) => {
+L0019 |     button.addEventListener("click", () => switchProfileTab(button.dataset.profileTab));
+L0020 |   });
+L0021 | }
+L0022 | 
+L0023 | async function handleSubmit(event) {
+L0024 |   event.preventDefault();
+L0025 |   try {
+L0026 |     await saveProfile(getFormValues());
+L0027 |     message.textContent = "已保存，申请助手会自动使用最新资料";
+L0028 |   } catch (error) { message.textContent = `保存失败：${error.message}`; }
+L0029 |   message.hidden = false;
+L0030 | }
+L0031 | 
+L0032 | function handleFormClick(event) {
+L0033 |   const addButton = event.target.closest("button[data-action='add-internship']");
+L0034 |   if (addButton) {
+L0035 |     addInternshipPair();
+L0036 |     return;
+L0037 |   }
+L0038 | 
+L0039 |   const removeButton = event.target.closest("button[data-action='remove-internship']");
+L0040 |   if (removeButton) {
+L0041 |     const card = removeButton.closest(".internship-card");
+L0042 |     removeInternshipPair(Number(card?.dataset.internshipIndex || 0));
+L0043 |   }
+L0044 | }
+L0045 | 
+L0046 | function handleFormInput(event) {
+L0047 |   const input = event.target.closest("[data-internship-field='period']");
+L0048 |   if (!input) return;
+L0049 | 
+L0050 |   const card = input.closest(".internship-card");
+L0051 |   const language = card?.dataset.internshipLanguage;
+L0052 |   const index = card?.dataset.internshipIndex;
+L0053 |   const otherLanguage = language === "zh" ? "en" : "zh";
+L0054 |   const otherInput = internshipLists[otherLanguage]?.querySelector(
+L0055 |     `.internship-card[data-internship-index="${index}"] [data-internship-field="period"]`
+L0056 |   );
+L0057 |   if (otherInput && otherInput.value !== input.value) otherInput.value = input.value;
+L0058 | }
+L0059 | 
+L0060 | function switchProfileTab(tab) {
+L0061 |   document.querySelectorAll(".profile-tab").forEach((button) => {
+L0062 |     button.classList.toggle("active", button.dataset.profileTab === tab);
+L0063 |   });
+L0064 |   document.querySelectorAll("[data-profile-panel]").forEach((panel) => {
+L0065 |     panel.hidden = panel.dataset.profilePanel !== tab;
+L0066 |   });
+L0067 | }
+L0068 | 
+L0069 | function setFormValues(values) {
+L0070 |   for (const [key, value] of Object.entries(values)) {
+L0071 |     if (form.elements[key]) {
+L0072 |       form.elements[key].value = value;
+L0073 |     }
+L0074 |   }
+L0075 | 
+L0076 |   setMirrorValues(values);
+L0077 |   setCommonAnswerValues(values.commonAnswers || {});
+L0078 |   renderInternships(Array.isArray(values.internships) ? values.internships : []);
+L0079 | }
+L0080 | 
+L0081 | function setMirrorValues(values) {
+L0082 |   const mirrors = {
+L0083 |     phoneMirror: values.phone,
+L0084 |     emailMirror: values.email,
+L0085 |     linkedinMirror: values.linkedin,
+L0086 |     githubMirror: values.github,
+L0087 |     websiteMirror: values.website,
+L0088 |     masterStartDateMirror: values.masterStartDate,
+L0089 |     masterGraduationDateMirror: values.masterGraduationDate,
+L0090 |     bachelorStartDateMirror: values.bachelorStartDate,
+L0091 |     bachelorGraduationDateMirror: values.bachelorGraduationDate
+L0092 |   };
+L0093 |   for (const [key, value] of Object.entries(mirrors)) {
+L0094 |     if (form.elements[key]) form.elements[key].value = value || "";
+L0095 |   }
+L0096 | }
+L0097 | 
+L0098 | function setCommonAnswerValues(commonAnswers) {
+L0099 |   commonAnswerInputs().forEach((input) => {
+L0100 |     const field = input.dataset.commonAnswer;
+L0101 |     const language = input.dataset.commonLanguage;
+L0102 |     input.value = commonAnswers[field]?.[language] || "";
+L0103 |   });
+L0104 | }
+L0105 | 
+L0106 | function bindMirrorInputs() {
+L0107 |   [
+L0108 |     ["phone", "phoneMirror"],
+L0109 |     ["email", "emailMirror"],
+L0110 |     ["linkedin", "linkedinMirror"],
+L0111 |     ["github", "githubMirror"],
+L0112 |     ["website", "websiteMirror"],
+L0113 |     ["masterStartDate", "masterStartDateMirror"],
+L0114 |     ["masterGraduationDate", "masterGraduationDateMirror"],
+L0115 |     ["bachelorStartDate", "bachelorStartDateMirror"],
+L0116 |     ["bachelorGraduationDate", "bachelorGraduationDateMirror"]
+L0117 |   ].forEach(([leftName, rightName]) => {
+L0118 |     const left = form.elements[leftName];
+L0119 |     const right = form.elements[rightName];
+L0120 |     if (!left || !right) return;
+L0121 |     left.addEventListener("input", () => {
+L0122 |       right.value = left.value;
+L0123 |     });
+L0124 |     right.addEventListener("input", () => {
+L0125 |       left.value = right.value;
+L0126 |     });
+L0127 |   });
+L0128 | }
+L0129 | 
+L0130 | function getFormValues() {
+L0131 |   return {
+L0132 |     fullName: form.elements.fullName.value,
+L0133 |     fullNameZh: form.elements.fullNameZh.value,
+L0134 |     englishName: form.elements.englishName.value,
+L0135 |     phone: valueFrom("phoneMirror", "phone"),
+L0136 |     email: valueFrom("emailMirror", "email"),
+L0137 |     masterUniversity: form.elements.masterUniversity.value,
+L0138 |     masterUniversityZh: form.elements.masterUniversityZh.value,
+L0139 |     masterDegree: form.elements.masterDegree.value,
+L0140 |     masterDegreeZh: form.elements.masterDegreeZh.value,
+L0141 |     masterMajor: form.elements.masterMajor.value,
+L0142 |     masterMajorZh: form.elements.masterMajorZh.value,
+L0143 |     masterStartDate: valueFrom("masterStartDateMirror", "masterStartDate"),
+L0144 |     masterGraduationDate: valueFrom("masterGraduationDateMirror", "masterGraduationDate"),
+L0145 |     bachelorUniversity: form.elements.bachelorUniversity.value,
+L0146 |     bachelorUniversityZh: form.elements.bachelorUniversityZh.value,
+L0147 |     bachelorDegree: form.elements.bachelorDegree.value,
+L0148 |     bachelorDegreeZh: form.elements.bachelorDegreeZh.value,
+L0149 |     bachelorMajor: form.elements.bachelorMajor.value,
+L0150 |     bachelorMajorZh: form.elements.bachelorMajorZh.value,
+L0151 |     bachelorStartDate: valueFrom("bachelorStartDateMirror", "bachelorStartDate"),
+L0152 |     bachelorGraduationDate: valueFrom("bachelorGraduationDateMirror", "bachelorGraduationDate"),
+L0153 |     internships: getInternshipValues(),
+L0154 |     commonAnswers: getCommonAnswerValues(),
+L0155 |     linkedin: valueFrom("linkedinMirror", "linkedin"),
+L0156 |     github: valueFrom("githubMirror", "github"),
+L0157 |     website: valueFrom("websiteMirror", "website")
+L0158 |   };
+L0159 | }
+L0160 | 
+L0161 | function getCommonAnswerValues() {
+L0162 |   const commonAnswers = {};
+L0163 |   commonAnswerInputs().forEach((input) => {
+L0164 |     const field = input.dataset.commonAnswer;
+L0165 |     const language = input.dataset.commonLanguage;
+L0166 |     commonAnswers[field] ||= { zh: "", en: "" };
+L0167 |     commonAnswers[field][language] = input.value;
+L0168 |   });
+L0169 |   return commonAnswers;
+L0170 | }
+L0171 | 
+L0172 | function commonAnswerInputs() {
+L0173 |   return Array.from(form.querySelectorAll("[data-common-answer][data-common-language]"));
+L0174 | }
+L0175 | 
+L0176 | function valueFrom(primaryName, fallbackName) {
+L0177 |   return form.elements[primaryName]?.value || form.elements[fallbackName]?.value || "";
+L0178 | }
+L0179 | 
+L0180 | function renderInternships(internships) {
+L0181 |   internshipLists.zh.innerHTML = "";
+L0182 |   internshipLists.en.innerHTML = "";
+L0183 |   const values = internships.length > 0 ? internships : [{}];
+L0184 |   values.forEach(addInternshipPair);
+L0185 | }
+L0186 | 
+L0187 | function addInternshipPair(value = {}) {
+L0188 |   internshipLists.zh.append(createInternshipCard(value, "zh"));
+L0189 |   internshipLists.en.append(createInternshipCard(value, "en"));
+L0190 |   renumberInternships();
+L0191 | }
+L0192 | 
+L0193 | function createInternshipCard(value, language) {
+L0194 |   const card = document.createElement("section");
+L0195 |   card.className = "internship-card";
+L0196 |   card.dataset.internshipLanguage = language;
+L0197 | 
+L0198 |   if (language === "zh") {
+L0199 |     card.innerHTML = `
+L0200 |       <div class="internship-header">
+L0201 |         <h3>实习</h3>
+L0202 |         <button class="remove-internship-button" type="button" data-action="remove-internship">删除</button>
+L0203 |       </div>
+L0204 |       <div class="field-grid">
+L0205 |         <label>公司 <input data-internship-field="companyZh" value="${escapeAttribute(value.companyZh)}" /></label>
+L0206 |         <label>职位 <input data-internship-field="roleZh" value="${escapeAttribute(value.roleZh)}" /></label>
+L0207 |         <label>时间 <input data-internship-field="period" value="${escapeAttribute(value.period)}" placeholder="2025.06 - 2025.08" /></label>
+L0208 |         <label>经历 <textarea data-internship-field="descriptionZh">${escapeHtml(value.descriptionZh)}</textarea></label>
+L0209 |       </div>
+L0210 |     `;
+L0211 |   } else {
+L0212 |     card.innerHTML = `
+L0213 |       <div class="internship-header">
+L0214 |         <h3>Internship</h3>
+L0215 |         <button class="remove-internship-button" type="button" data-action="remove-internship">Remove</button>
+L0216 |       </div>
+L0217 |       <div class="field-grid">
+L0218 |         <label>Company <input data-internship-field="company" value="${escapeAttribute(value.company)}" /></label>
+L0219 |         <label>Role <input data-internship-field="role" value="${escapeAttribute(value.role)}" /></label>
+L0220 |         <label>Period <input data-internship-field="period" value="${escapeAttribute(value.period)}" placeholder="2025.06 - 2025.08" /></label>
+L0221 |         <label>Experience <textarea data-internship-field="description">${escapeHtml(value.description)}</textarea></label>
+L0222 |       </div>
+L0223 |     `;
+L0224 |   }
+L0225 | 
+L0226 |   return card;
+L0227 | }
+L0228 | 
+L0229 | function removeInternshipPair(index) {
+L0230 |   if (!index) return;
+L0231 |   for (const list of Object.values(internshipLists)) {
+L0232 |     list.querySelector(`.internship-card[data-internship-index="${index}"]`)?.remove();
+L0233 |   }
+L0234 |   if (internshipLists.zh.children.length === 0) addInternshipPair();
+L0235 |   renumberInternships();
+L0236 | }
+L0237 | 
+L0238 | function getInternshipValues() {
+L0239 |   const zhCards = Array.from(internshipLists.zh.querySelectorAll(".internship-card"));
+L0240 |   const enCards = Array.from(internshipLists.en.querySelectorAll(".internship-card"));
+L0241 |   const count = Math.max(zhCards.length, enCards.length);
+L0242 | 
+L0243 |   return Array.from({ length: count }, (_, index) => {
+L0244 |     const zhCard = zhCards[index];
+L0245 |     const enCard = enCards[index];
+L0246 |     return {
+L0247 |       company: fieldValue(enCard, "company"),
+L0248 |       companyZh: fieldValue(zhCard, "companyZh"),
+L0249 |       role: fieldValue(enCard, "role"),
+L0250 |       roleZh: fieldValue(zhCard, "roleZh"),
+L0251 |       period: fieldValue(enCard, "period") || fieldValue(zhCard, "period"),
+L0252 |       description: fieldValue(enCard, "description"),
+L0253 |       descriptionZh: fieldValue(zhCard, "descriptionZh")
+L0254 |     };
+L0255 |   });
+L0256 | }
+L0257 | 
+L0258 | function fieldValue(card, field) {
+L0259 |   return card?.querySelector(`[data-internship-field="${field}"]`)?.value || "";
+L0260 | }
+L0261 | 
+L0262 | function renumberInternships() {
+L0263 |   for (const [language, list] of Object.entries(internshipLists)) {
+L0264 |     Array.from(list.querySelectorAll(".internship-card")).forEach((card, index) => {
+L0265 |       const number = index + 1;
+L0266 |       card.dataset.internshipIndex = String(number);
+L0267 |       card.querySelector("h3").textContent = language === "zh" ? `实习 ${number}` : `Internship ${number}`;
+L0268 |     });
+L0269 |   }
+L0270 | }
+L0271 | 
+L0272 | function escapeHtml(value) {
+L0273 |   return String(value ?? "")
+L0274 |     .replaceAll("&", "&amp;")
+L0275 |     .replaceAll("<", "&lt;")
+L0276 |     .replaceAll(">", "&gt;");
+L0277 | }
+L0278 | 
+L0279 | function escapeAttribute(value) {
+L0280 |   return escapeHtml(value).replaceAll('"', "&quot;");
+L0281 | }

@@ -74,10 +74,12 @@ export async function pageBridge(request) {
     for (const control of label.querySelectorAll('select, option, optgroup, textarea, input, button, [role="listbox"], [role="option"]')) control.remove();
     return clean(label.textContent);
   }
-  const labelLike = (node) => {
+  // Open questions beside a textarea are often long; a short cap made the scan
+  // skip them and borrow the section title instead.
+  const labelLike = (node, max = 60) => {
     if (!node || node.nodeType !== 1 || !visible(node) || hasControl(node)) return "";
     const t = cleanQ(node.textContent);
-    return t && t.length <= 60 && !/^(请输入|请选择|请选择日期|选择日期)$/.test(t) ? t : "";
+    return t && t.length <= max && !/^(请输入|请选择|请选择日期|选择日期)$/.test(t) ? t : "";
   };
   function questionFor(el, skipOwnLabel = false) {
     const root = el.getRootNode();
@@ -91,9 +93,10 @@ export async function pageBridge(request) {
     const known = box?.querySelector('.ant-form-item-label, .el-form-item__label, .ivu-form-item-label, .arco-form-label-item, .t-form__label, .layui-form-label, .form-item__text, label.control-label');
     const knownText = cleanQ(labelText(known));
     if (knownText) return { text: knownText, source: "container" };
+    const longQuestion = !!el.matches?.('textarea, [contenteditable="true"]');
     const cell = el.closest("td, th");
     if (cell) for (let prev = cell.previousElementSibling; prev; prev = prev.previousElementSibling) {
-      const t = labelLike(prev); if (t) return { text: t, source: "table" };
+      const t = labelLike(prev, longQuestion ? 300 : 60); if (t) return { text: t, source: "table" };
       if (hasControl(prev)) break;
     }
     let node = el;
@@ -103,7 +106,7 @@ export async function pageBridge(request) {
       for (let prev = node.previousElementSibling; prev && steps < 3; prev = prev.previousElementSibling, steps++) {
         // A real heading marks a section boundary, never the question of the next control.
         if (hasControl(prev) || prev.matches("h1, h2, h3, h4, h5, h6, legend")) break;
-        const t = labelLike(prev); if (t) return { text: t, source: "nearby" };
+        const t = labelLike(prev, longQuestion ? 300 : 60); if (t) return { text: t, source: "nearby" };
       }
     }
     const ph = cleanQ(el.getAttribute?.("placeholder") || el.querySelector?.("[placeholder]")?.getAttribute("placeholder") || "");
@@ -378,6 +381,24 @@ function formatDateValue(value, format = "", { allowDefaultDay = false } = {}) {
     }
     return el.value || "";
   }
+  function salaryUnitFor(entry, label, input) {
+    if (!/薪|薪酬|待遇|salary|compensation|wage|(?:expected|desired)\s+pay/i.test(label)) return "";
+    // Retain only public qualifier tokens, never an input's current value.
+    const candidates = [input?.getAttribute("placeholder") || ""];
+    const parent = input?.parentElement || entry.el.parentElement;
+    const nodes = new Set([
+      ...(parent ? [...parent.children].filter((node) => node !== input && node !== entry.el && node.matches("span,[class*='addon'],[class*='append'],[class*='prepend'],[data-unit]")) : []),
+      ...(containerFor(entry.el)?.querySelectorAll(".ant-input-group-addon,.el-input-group__append,.el-input-group__prepend,.input-group-addon,.input-group-text,[data-unit]") || [])
+    ]);
+    for (const node of nodes) {
+      if (!visible(node) || node.querySelector("input,textarea,select,[contenteditable='true']")) continue;
+      const owner = node.parentElement;
+      if (!owner?.contains(entry.el) || owner.querySelectorAll("input,textarea,select").length > 1) continue;
+      candidates.push(clean(node.textContent).slice(0, 180));
+    }
+    const tokens = /(?:\b(?:HK\$|US\$)|人民币|港币|港元|美元|美金|英镑|欧元|日元|\b(?:CNY|RMB|HKD|USD|GBP|EUR|JPY)\b|[¥￥$£€])|(?:(?:万|千)?元(?:\s*\/\s*(?:年|月|周|日|天|时|小时))?|万|千)|(?:税前|税后|到手|实发|总包|底薪|含奖金|\b(?:gross|net|base|total\s+compensation|including\s+bonus|before\s+tax|after\s+tax)\b)|(?:[1-9]\d?\s*薪)|(?:年薪|月薪|周薪|日薪|时薪|每年|每月|每周|每天|每日|每小时|\/\s*(?:年|月|周|日|天|时|小时|year|month|week|day|hour|yr|mo)|\b(?:annual(?:ly)?|yearly|monthly|weekly|daily|hourly|per\s+(?:year|annum|month|week|day|hour))\b)|(?:最低|最高|\b(?:minimum|maximum|lower|upper)\b)/gi;
+    return [...new Set(candidates.flatMap((text) => String(text).normalize("NFKC").match(tokens) || []))].join(" ").slice(0, 160);
+  }
   function descriptor(entry) {
     const el = entry.el;
     const ctx = context(el);
@@ -387,6 +408,7 @@ function formatDateValue(value, format = "", { allowDefaultDay = false } = {}) {
     const asked = legend ? { text: legend, source: "legend" } : nearbyGroup ? { text: nearbyGroup, source: "nearby" } : groupBox ? questionFor(groupBox, true) : questionFor(el);
     const label = asked.text || (entry.members?.length > 1 ? "" : labelFor(el)) || "未命名问题";
     const input = el.matches("input, textarea, select") ? el : el.querySelector("input, textarea, select");
+    const salaryUnit = salaryUnitFor(entry, label, input);
     const type = input?.type || entry.kind;
     const partHint = clean(input?.placeholder || el.querySelector('[class*="placeholder"], [class*="placeHolder"]')?.textContent || el.getAttribute("data-date-part"));
     const datePart = entry.datePart || (/^(year|年|年份)$/i.test(partHint) ? "year" : /^(month|月|月份)$/i.test(partHint) ? "month" : /^(day|日|日期中的日)$/i.test(partHint) ? "day" : "");
@@ -412,7 +434,7 @@ function formatDateValue(value, format = "", { allowDefaultDay = false } = {}) {
       nearbyText: ["placeholder", "none"].includes(asked.source) ? nearbyText(el) : "",
       dateFormat: entry.kind === "date" ? dateFormat(entry) : "", dateRange: entry.kind === "date" && dateInputs(entry).length > 1,
       options: optionsFor(entry), optionsQuery: entry.optionsQuery || "",
-      constraints: { required: Boolean(input?.required || el.getAttribute("aria-required") === "true" || /[*＊]/.test(labelFor(el)) || el.closest('.ant-form-item-required,.is-required') || containerFor(el)?.querySelector('.ant-form-item-required')), maxLength: input?.maxLength > 0 ? input.maxLength : null, min: input?.min || "", max: input?.max || "", pattern: input?.pattern || "", multiple: !!input?.multiple || entry.kind === "checkboxes" || !!entry.multiple },
+      constraints: { required: Boolean(input?.required || el.getAttribute("aria-required") === "true" || /[*＊]/.test(labelFor(el)) || el.closest('.ant-form-item-required,.is-required') || containerFor(el)?.querySelector('.ant-form-item-required')), maxLength: input?.maxLength > 0 ? input.maxLength : null, min: input?.min || "", max: input?.max || "", pattern: input?.pattern || "", multiple: !!input?.multiple || entry.kind === "checkboxes" || !!entry.multiple, ...(salaryUnit ? { salaryUnit } : {}) },
       help: clean(containerFor(el)?.querySelector('[class*="help"], [class*="hint"], [aria-live]')?.textContent).slice(0, 300)
     };
   }
@@ -540,7 +562,7 @@ function formatDateValue(value, format = "", { allowDefaultDay = false } = {}) {
 function optionMatch(options, value, { location = false } = {}) {
   const text = (option) => typeof option === "string" ? option : option?.text ?? option?.label ?? option?.value ?? "";
   const normalize = (input) => {
-    let result = typeof input === "string" ? input.normalize("NFKC").toLowerCase().replace(/\s+/g, "") : "";
+    let result = typeof input === "string" ? input.normalize("NFKC").toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, "") : "";
     if (location) result = result.replace(/(?:(?:壮族|回族|维吾尔)?自治区|特别行政区|省|市|区|县)$/, "");
     return result;
   };
@@ -553,8 +575,8 @@ function optionMatch(options, value, { location = false } = {}) {
   matches = available.filter((option) => normalize(text(option)) === expected);
   if (matches.length) return unique(matches);
   const educationLevels = [
-    ["本科", "大学本科", "学士", "Bachelor", "Undergraduate"],
-    ["硕士", "硕士研究生", "研究生", "Master", "Postgraduate"],
+    ["本科", "大学本科", "学士", "Bachelor", "Undergraduate", "Bachelor's", "Bachelors", "Bachelor's Degree", "Bachelor Degree", "Undergraduate Degree"],
+    ["硕士", "硕士研究生", "研究生", "Master", "Postgraduate", "Master's", "Masters", "Master's Degree", "Master Degree", "Postgraduate Degree"],
     ["博士", "博士研究生", "PhD", "Doctor"], ["大专", "专科", "Associate"]
   ].map((group) => group.map(normalize));
   const groups = [
@@ -585,9 +607,10 @@ function optionMatch(options, value, { location = false } = {}) {
   // erase negation. Single letters and single Chinese characters are too weak.
   if (expected.length < 2 || related.length) return null;
   const negative = (input) => /不|无|否|未|没有|非/.test(input) || /\b(?:not|no|without|never)\b/i.test(input);
+  const numericRange = (input) => /\d[\d.,]*(?:万|千|元|人民币|港币|港元|美元|[kw$¥￥€£])*(?:-|~|～|至|到|–|—|to)\d/i.test(normalize(input));
   matches = available.filter((option) => {
     const candidate = normalize(text(option));
-    return candidate.length >= 2 && negative(value) === negative(text(option))
+    return candidate.length >= 2 && negative(value) === negative(text(option)) && !(/\d/.test(expected) && numericRange(text(option)))
       && (candidate.includes(expected) || expected.includes(candidate));
   });
   return unique(matches);

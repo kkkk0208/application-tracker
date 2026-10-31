@@ -1,0 +1,310 @@
+
+========================================================================
+FILE: application-tracker-extension/src/sidepanel/assistant.js (continued)
+SHA256: ccfc6c82b735bb778eb3c168f14bf42da7aa4469f894ba322acf3b03a6bf11f3
+L0763 |   if (event.target.matches("[data-source-toggle]") && ["Enter", " "].includes(event.key)) { event.preventDefault(); event.target.click(); }
+L0764 | });
+L0765 | $("resultList").addEventListener("click", run(async (event) => {
+L0766 |   const button = event.target.closest("[data-result-locate]");
+L0767 |   if (!button || busy || !session?.snapshot) return;
+L0768 |   const item = session.plan.find((p) => p.fieldId === button.dataset.resultLocate);
+L0769 |   if (!item) return;
+L0770 |   await chrome.tabs.update(targetId, { active: true });
+L0771 |   await fieldAction(session.snapshot, item, "locate");
+L0772 | }));
+L0773 | $("saveResults").addEventListener("click", () => {
+L0774 |   if (busy || !session) return;
+L0775 |   const latest = new Map();
+L0776 |   for (const result of session.results) if (result.status === "verified" && !result.undone) latest.set(result.fieldId, result);
+L0777 |   showLearning([...latest.values()].map((result) => ({ ...session.plan.find((item) => item.fieldId === result.fieldId), ...result })));
+L0778 |   $("learnPreview").scrollIntoView({ behavior: "smooth" });
+L0779 | });
+L0780 | chrome.tabs.onActivated.addListener(run(tabNotice));
+L0781 | chrome.tabs.onUpdated.addListener((id, change) => {
+L0782 |   if (id === targetId && (change.url || change.status === "loading")) clearPageAccessRecovery();
+L0783 |   if (id === targetId && (change.url || change.status === "loading") && session?.snapshot) { clearDraftConfirmation(); session.stale = true; cancelled = true; aborter?.abort(); recordCard.cancel(); render(); tell("目标页面已变化，请重新识别当前步骤。"); }
+L0784 | });
+L0785 | chrome.tabs.onRemoved.addListener((id) => {
+L0786 |   if (id !== targetId) return;
+L0787 |   clearPageAccessRecovery(); clearDraftConfirmation(); cancelled = true; aborter?.abort(); recordCard.cancel();
+L0788 |   if (session?.snapshot) session.stale = true;
+L0789 |   render(); tell("原申请标签页已关闭，请在申请页重新打开助手，或在菜单中改为当前页面。");
+L0790 | });
+L0791 | chrome.storage.onChanged.addListener((changes, area) => {
+L0792 |   if (area === "local" && changes[AI_SETTINGS_STORAGE_KEY] && session?.snapshot) { clearDraftConfirmation(); session.stale = true; cancelled = true; aborter?.abort(); recordCard.cancel(); render(); tell("AI 设置已更新，请重新识别以使用新设置。"); }
+L0793 |   if (area === "local" && changes[PROFILE_STORAGE_KEY] && session?.snapshot) { clearDraftConfirmation(); session.stale = true; cancelled = true; aborter?.abort(); recordCard.cancel(); render(); tell("个人信息已更新，请重新识别以使用最新资料。"); }
+L0794 |   if (area === "local" && changes[MEMORY_KEY] && session?.memoryVersion) { clearDraftConfirmation(); session.stale = true; cancelled = true; aborter?.abort(); recordCard.cancel(); render(); tell("问答记忆已更新，请更新问题以使用最新答案。"); }
+L0795 |   if (area === "local" && changes[STORAGE_KEY]) void recordCard.render();
+L0796 | });
+L0797 | run(async () => {
+L0798 |   windowId = (await chrome.windows.getCurrent()).id;
+L0799 |   const data = await chrome.storage.session.get(targetKey());
+L0800 |   targetId = data[targetKey()];
+L0801 |   session = await loadSession(windowId);
+L0802 |   if (session?.tabId !== targetId) session = null;
+L0803 |   facts = pageFacts(await getProfile(), session?.language || "zh");
+L0804 |   if (session?.snapshot) {
+L0805 |     try { await checkTarget(session.snapshot); } catch { session.stale = true; }
+L0806 |     if (session.schemaVersion !== SESSION_VERSION || versionOf(await getMemories()) !== session.memoryVersion) session.stale = true;
+L0807 |     if (versionOf(await getProfile()) !== session.profileVersion) session.stale = true;
+L0808 |     const settings = await getAiSettings();
+L0809 |     if (versionOf(settings) !== session.settingsVersion) session.stale = true;
+L0810 |     session.aiEnabled = settings.enabled && !!settings.apiKey;
+L0811 |     if (!session.stale && !session.recordDraft) void recordCard.prepare(session.snapshot, settings);
+L0812 |     if (session.pending && !session.stale) {
+L0813 |       const pending = session.pending;
+L0814 |       const item = session.plan.find((p) => p.fieldId === pending.fieldId);
+L0815 |       try {
+L0816 |         const result = await fieldAction(session.snapshot, item, "operation-result", { operationId: pending.operationId });
+L0817 |         if (!pending.undo && (result.status === "verified" || canUndo(result))) {
+L0818 |           if (!session.results.some((entry) => entry.operationId === pending.operationId)) session.results.push({ ...result, ...pending });
+L0819 |           item.value = result.after; item.status = "filled"; item.selected = false;
+L0820 |         } else if (pending.undo && pending.undoOf && result.status === "verified") {
+L0821 |           const entry = session.results.find((entry) => entry.operationId === pending.undoOf);
+L0822 |           if (entry) { entry.undone = true; entry.undoReason = result.reason; item.value = entry.before || ""; item.status = item.value ? "filled" : "review"; }
+L0823 |           else session.stale = true;
+L0824 |         } else session.stale = true;
+L0825 |       } catch { session.stale = true; }
+L0826 |       session.pending = null;
+L0827 |       await persist();
+L0828 |       tell("已恢复上次结果，请核对后继续；未确认的操作不会自动重试。");
+L0829 |     }
+L0830 |   }
+L0831 |   if (!targetId) await bindCurrent();
+L0832 |   else { render(); setBusy(false); await tabNotice(); }
+L0833 | })();
+L0834 | 
+L0835 | let checkingChanges = false;
+L0836 | setInterval(async () => {
+L0837 |   if (busy || checkingChanges || !session?.snapshot || session.stale || document.hidden) return;
+L0838 |   checkingChanges = true;
+L0839 |   const checkedSession = session;
+L0840 |   const checkedSnapshot = session.snapshot;
+L0841 |   try {
+L0842 |     const changes = await pageChanges(checkedSnapshot);
+L0843 |     if (busy || session !== checkedSession || session.snapshot !== checkedSnapshot) return;
+L0844 |     const changeSignature = JSON.stringify(changes);
+L0845 |     if ((changes.added || changes.changed.length) && session.changeSignature !== changeSignature) {
+L0846 |       clearDraftConfirmation();
+L0847 |       session.changeSignature = changeSignature;
+L0848 |       for (const item of session.plan) if (changes.changed.includes(item.fieldId) && item.status !== "filled") {
+L0849 |         item.selected = false; item.supported = false; item.status = "unsupported"; item.reason = "字段已变化，请重新识别";
+L0850 |       }
+L0851 |       tell(`网页表单有变化（新增 ${changes.added} 项、变化 ${changes.changed.length} 项）。点“更新”查看后再统一确认。`);
+L0852 |       render();
+L0853 |     }
+L0854 |   } catch (error) {
+L0855 |     if (error.code === "BRIDGE_BUSY") return;
+L0856 |     if (!busy && session === checkedSession && session.snapshot === checkedSnapshot) {
+L0857 |       clearDraftConfirmation(); recordCard.cancel(); session.stale = true; render(); tell(["BRIDGE_EXCEPTION", "BRIDGE_NO_RESULT"].includes(error.code) ? error.message : "目标页面已变化，请重新识别。");
+L0858 |     }
+L0859 |   }
+L0860 |   finally { checkingChanges = false; }
+L0861 | }, 2500);
+L0862 | window.addEventListener("pagehide", () => { clearDraftConfirmation(); cancelled = true; aborter?.abort(); recordCard.cancel(); });
+
+========================================================================
+FILE: application-tracker-extension/src/sidepanel/recordCard.js
+SHA256: 0a97c75a623b64cbef8924955b05e5b4e661e3ce5b2edf7050161cde4dbc6fb6
+L0001 | import { STATUSES } from "../constants.js";
+L0002 | import { buildRecordDraft, recentJobChoices, recordStatus } from "../assistant/recordDraft.js";
+L0003 | import { checkTarget } from "../assistant/session.js";
+L0004 | import { cleanPortalUrl } from "../model.js";
+L0005 | import { collectJobSignals } from "../jobInfo/collectSignals.js";
+L0006 | import { extractJobInfo } from "../jobInfo/extractJobInfo.js";
+L0007 | import { requestJobInfo, shouldRequestJobInfo } from "../jobInfo/aiJobInfo.js";
+L0008 | import { loadRecentJobs, rememberJob } from "../jobInfo/recentJobs.js";
+L0009 | import { getRecords, saveNewRecord } from "../storage.js";
+L0010 | 
+L0011 | const text = (value) => typeof value === "string" ? value.trim() : "";
+L0012 | const escape = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
+L0013 | 
+L0014 | export function createRecordCard({ container, getSession, persist, isBusy, setBusy, tell }) {
+L0015 |   let preparation = 0, rendering = 0, saving = false, aborter, shownDuplicateConfirmation = null;
+L0016 |   const current = (session, snapshot, url) => getSession() === session && session.snapshot === snapshot && snapshot.url === url && !session.stale;
+L0017 |   const persistSafely = async (session = getSession(), saved = false) => {
+L0018 |     try { await persist(); return true; }
+L0019 |     catch {
+L0020 |       if (getSession() === session) {
+L0021 |         session.recordError = saved ? "已记录，恢复状态暂存失败" : "投递草稿暂存失败，关闭侧栏后可能丢失";
+L0022 |         tell(session.recordError);
+L0023 |       }
+L0024 |       return false;
+L0025 |     }
+L0026 |   };
+L0027 |   const statusName = (status) => STATUSES.find((item) => item.key === status)?.label || status;
+L0028 |   const duplicateConfirmation = (draft, duplicate) => JSON.stringify([
+L0029 |     text(draft.company), text(draft.role), text(draft.portalLink), duplicate.reason,
+L0030 |     duplicate.record.id || [duplicate.record.company, duplicate.record.role, duplicate.record.portalLink]
+L0031 |   ]);
+L0032 |   const invalidateDuplicateConfirmation = () => {
+L0033 |     shownDuplicateConfirmation = null;
+L0034 |     rendering++;
+L0035 |     const button = container.querySelector("#saveRecordAnyway");
+L0036 |     if (button) button.disabled = true;
+L0037 |   };
+L0038 | 
+L0039 |   function supplement(session, info, ai = false) {
+L0040 |     for (const key of ["company", "role", "base"]) {
+L0041 |       if (saving || session.recordSaved || session.recordEdited?.[key] || text(session.recordDraft[key]) || !text(info[key])) continue;
+L0042 |       if (!["high", "medium"].includes(ai ? info.confidence : info.confidence?.[key])) continue;
+L0043 |       session.recordDraft[key] = text(info[key]);
+L0044 |       if (key !== "base") session.recordDraft.origin[key] = ai ? "AI 识别，请核对" : text(info.source?.[key]);
+L0045 |     }
+L0046 |   }
+L0047 | 
+L0048 |   async function prepare(snapshot, settings) {
+L0049 |     const session = getSession(), run = ++preparation, url = snapshot?.url;
+L0050 |     aborter?.abort(); aborter = new AbortController();
+L0051 |     const signal = aborter.signal;
+L0052 |     if (!session || !snapshot || !current(session, snapshot, url)) return;
+L0053 |     if (!session.recordDraft || cleanPortalUrl(session.recordDraft.portalLink) !== cleanPortalUrl(url)) {
+L0054 |       invalidateDuplicateConfirmation();
+L0055 |       session.recordDraft = buildRecordDraft({ url, title: snapshot.title });
+L0056 |       session.recordEdited = {};
+L0057 |       session.recentJobs = [];
+L0058 |       delete session.recordSaved;
+L0059 |       delete session.recordInfo;
+L0060 |       delete session.recordError;
+L0061 |     }
+L0062 |     session.recordDraft.portalLink = cleanPortalUrl(url);
+L0063 |     session.recordEdited ||= {};
+L0064 |     session.recordDraft.origin ||= { company: "", role: "" };
+L0065 |     const valid = () => run === preparation && current(session, snapshot, url) && !signal.aborted && !saving;
+L0066 |     await persistSafely();
+L0067 |     try {
+L0068 |       await checkTarget(snapshot);
+L0069 |       if (!valid()) return;
+L0070 |       const [response] = await chrome.scripting.executeScript({ target: { tabId: snapshot.tabId, frameIds: [0] }, func: collectJobSignals });
+L0071 |       if (!valid()) return;
+L0072 |       const main = snapshot.frames.find((frame) => frame.frameId === 0);
+L0073 |       if (!main?.documentId || response?.documentId !== main.documentId) return;
+L0074 |       await checkTarget(snapshot);
+L0075 |       if (!valid()) return;
+L0076 |       const signals = response?.result || {};
+L0077 |       const info = extractJobInfo(signals);
+L0078 |       session.recordInfo = info;
+L0079 |       supplement(session, info);
+L0080 |       await rememberJob(chrome.storage.session, url, info);
+L0081 |       if (!valid()) return;
+L0082 |       let hostname = ""; try { hostname = new URL(url).hostname; } catch { /* Manual draft remains available. */ }
+L0083 |       const recent = await loadRecentJobs(chrome.storage.session);
+L0084 |       if (!valid()) return;
+L0085 |       session.recentJobs = recentJobChoices(recent, hostname);
+L0086 |       await persistSafely();
+L0087 |       void render();
+L0088 |       if (!shouldRequestJobInfo(settings, info)) return;
+L0089 |       const ai = await requestJobInfo(settings, signals, signal);
+L0090 |       if (!valid() || !ai || !["high", "medium"].includes(ai.confidence)) return;
+L0091 |       await checkTarget(snapshot);
+L0092 |       if (!valid()) return;
+L0093 |       supplement(session, ai, true);
+L0094 |       await persistSafely();
+L0095 |       void render();
+L0096 |     } catch {
+L0097 |       // Job extraction is optional and must never block the filling preview.
+L0098 |       if (valid()) { await persistSafely(); void render(); }
+L0099 |     }
+L0100 |   }
+L0101 | 
+L0102 |   async function render() {
+L0103 |     const session = getSession(), run = ++rendering;
+L0104 |     container.hidden = !session?.results?.length;
+L0105 |     if (container.hidden || !session.recordDraft) { shownDuplicateConfirmation = null; container.innerHTML = ""; return; }
+L0106 |     if (!saving && !session.recordSaved && ["recordCompany", "recordRole"].includes(container.ownerDocument?.activeElement?.id)) return;
+L0107 |     if (session.recordSaved) {
+L0108 |       shownDuplicateConfirmation = null;
+L0109 |       container.innerHTML = `<h2>提交后记一笔</h2><p>已记录 ✓ · <a href="../records/records.html" target="_blank">在列表中查看</a></p>${session.recordError ? `<p data-record-error role="status">${escape(session.recordError)}</p>` : ""}`;
+L0110 |       return;
+L0111 |     }
+L0112 |     let records = [];
+L0113 |     try { records = await getRecords(); } catch { /* Saving performs a fresh read and reports failures inline. */ }
+L0114 |     if (run !== rendering || getSession() !== session || session.recordSaved || !saving && ["recordCompany", "recordRole"].includes(container.ownerDocument?.activeElement?.id)) return;
+L0115 |     const draft = session.recordDraft;
+L0116 |     const duplicate = recordStatus(draft, records).duplicate;
+L0117 |     shownDuplicateConfirmation = duplicate ? duplicateConfirmation(draft, duplicate) : null;
+L0118 |     const disabled = saving || isBusy() ? "disabled" : "";
+L0119 |     const recent = !text(draft.role) && session.recentJobs?.length
+L0120 |       ? `<label>用最近看过的岗位<select id="recordRecent" ${disabled}><option value="">请选择最近识别的岗位</option>${session.recentJobs.map((job, index) => `<option value="${index}">${escape([job.company, job.role, job.base].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>` : "";
+L0121 |     const action = duplicate
+L0122 |       ? `<p>已记录过：${escape(duplicate.record.company)} · ${escape(duplicate.record.role)}（${escape(statusName(duplicate.record.status))}） <a href="../records/records.html" target="_blank">查看</a></p><button id="saveRecordAnyway" type="button" ${disabled}>仍然记录</button>`
+L0123 |       : `<button id="saveRecord" type="button" ${disabled}>记录投递</button>`;
+L0124 |     container.innerHTML = `<h2>提交后记一笔</h2><label>公司<input id="recordCompany" value="${escape(draft.company)}" ${disabled}></label><label>岗位<input id="recordRole" value="${escape(draft.role)}" ${disabled}></label><p class="hint" data-record-origin>${escape([draft.origin?.company, draft.origin?.role].filter(Boolean).join(" · "))}</p>${recent}${action}<p data-record-error role="status" ${session.recordError ? "" : "hidden"}>${escape(session.recordError || "")}</p>`;
+L0125 |   }
+L0126 | 
+L0127 |   container.addEventListener("input", (event) => {
+L0128 |     const key = { recordCompany: "company", recordRole: "role" }[event.target.id];
+L0129 |     const session = getSession();
+L0130 |     if (!key || !session?.recordDraft || session.recordSaved || saving || isBusy()) return;
+L0131 |     invalidateDuplicateConfirmation();
+L0132 |     session.recordDraft[key] = event.target.value;
+L0133 |     session.recordEdited ||= {}; session.recordEdited[key] = true;
+L0134 |     session.recordDraft.origin ||= {}; session.recordDraft.origin[key] = "手动填写";
+L0135 |     delete session.recordError;
+L0136 |     const origin = container.querySelector("[data-record-origin]");
+L0137 |     if (origin) origin.textContent = [session.recordDraft.origin.company, session.recordDraft.origin.role].filter(Boolean).join(" · ");
+L0138 |     void persistSafely();
+L0139 |   });
+L0140 |   container.addEventListener("change", (event) => {
+L0141 |     const session = getSession();
+L0142 |     if (!session?.recordDraft || session.recordSaved || saving || isBusy()) return;
+L0143 |     if (event.target.id === "recordRecent" && event.target.value !== "") {
+L0144 |       const job = session.recentJobs?.[Number(event.target.value)];
+L0145 |       if (!job) return;
+L0146 |       invalidateDuplicateConfirmation();
+L0147 |       session.recordEdited ||= {};
+L0148 |       for (const key of ["company", "role", "base"]) {
+L0149 |         if (text(session.recordDraft[key]) || !text(job[key])) continue;
+L0150 |         session.recordDraft[key] = text(job[key]);
+L0151 |         session.recordEdited[key] = true;
+L0152 |         if (key !== "base") session.recordDraft.origin[key] = "最近岗位";
+L0153 |       }
+L0154 |       delete session.recordError;
+L0155 |       void persistSafely();
+L0156 |     }
+L0157 |     if (["recordRecent", "recordCompany", "recordRole"].includes(event.target.id)) void render();
+L0158 |   });
+L0159 |   container.addEventListener("click", (event) => {
+L0160 |     const button = event.target.closest("button");
+L0161 |     if (["saveRecord", "saveRecordAnyway"].includes(button?.id)) void save(button.id === "saveRecordAnyway");
+L0162 |   });
+L0163 | 
+L0164 |   async function save(force) {
+L0165 |     const session = getSession();
+L0166 |     if (!session?.recordDraft || session.recordSaved || saving || isBusy()) return;
+L0167 |     if (session.stale) { session.recordError = "页面已变化，请重新识别后再记录"; void render(); return; }
+L0168 |     const snapshot = session.snapshot, url = snapshot?.url;
+L0169 |     const confirmedDuplicate = shownDuplicateConfirmation;
+L0170 |     const draft = structuredClone(session.recordDraft);
+L0171 |     draft.company = text(draft.company); draft.role = text(draft.role);
+L0172 |     const initial = recordStatus(draft, []);
+L0173 |     if (Object.keys(initial.errors).length) { session.recordError = Object.values(initial.errors).join("；"); void render(); return; }
+L0174 |     saving = true;
+L0175 |     container.querySelectorAll("input, select, button").forEach((control) => { control.disabled = true; });
+L0176 |     setBusy(true);
+L0177 |     void render();
+L0178 |     try {
+L0179 |       const { duplicate, errors } = recordStatus(draft, await getRecords());
+L0180 |       if (!current(session, snapshot, url)) { session.recordError = "页面已变化，请重新识别后再记录"; return; }
+L0181 |       if (Object.keys(errors).length) { session.recordError = Object.values(errors).join("；"); return; }
+L0182 |       if (duplicate && (!force || confirmedDuplicate !== duplicateConfirmation(draft, duplicate))) { session.recordError = "已记录过，请核对后再选择「仍然记录」"; return; }
+L0183 |       await checkTarget(snapshot);
+L0184 |       if (!current(session, snapshot, url)) { session.recordError = "页面已变化，请重新识别后再记录"; return; }
+L0185 |       const saved = await saveNewRecord(draft);
+L0186 |       session.recordSaved = { id: saved.id, at: saved.createdAt || new Date().toISOString() };
+L0187 |       if (getSession() !== session) return;
+L0188 |       if (session.stale) session.recordError = "已记录；页面已变化，请重新识别";
+L0189 |       else delete session.recordError;
+L0190 |       if (await persistSafely(session, true)) tell(session.stale ? "投递已记录；页面已变化，请重新识别" : "投递已记录");
+L0191 |     } catch (error) {
+L0192 |       if (getSession() === session) session.recordError = `保存失败：${error.message}`;
+L0193 |     } finally {
+L0194 |       saving = false;
+L0195 |       setBusy(false);
+L0196 |       void render();
+L0197 |     }
+L0198 |   }
+L0199 | 
+L0200 |   function cancel() { preparation++; aborter?.abort(); }
+L0201 |   return { prepare, render, cancel };
+L0202 | }

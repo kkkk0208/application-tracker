@@ -8,13 +8,13 @@
 <p id="message" class="notice" role="status" aria-live="polite">打开网申页后，点“识别本页”。</p>
 <button id="allowPageAccess" hidden>允许读取此站点</button>
 <div id="start"><button id="prepare" class="primary">识别本页</button></div>
-<section id="overview" hidden><div class="counts"><span id="countFill">将填写 0</span><span id="countAttention">要你看 0</span><span id="countSkip">不填 0</span></div><p id="coverage" class="hint" hidden></p></section>
+<section id="overview" hidden><p class="counts"><strong id="countFill">可填 0</strong><span id="countAttention">看一眼 0</span><span id="countSkip">没资料 0</span></p><p id="coverage" class="hint" hidden></p></section>
 <p id="tabNotice" class="notice" hidden></p><p id="pageTypeNotice" class="notice" hidden></p>
 <section id="framePermissions" class="notice" aria-label="内嵌表单访问权限" hidden></section><p id="visionStatus" class="notice" hidden></p>
 <section id="results" hidden><div class="result-strip"><strong id="resultSummary"></strong><button id="undo" disabled>撤销</button></div><div id="resultList"></div><button id="saveResults">保存答案，下次直接用</button><section id="recordCard" class="record-card" aria-label="投递记录草稿" hidden></section></section>
 <div id="selectionTools" hidden><button id="selectAll" class="text-button">全选可填项</button><button id="clearSelection" class="text-button">取消全选</button></div>
 <section id="questions" aria-label="填写预览"></section><button id="showAll" class="text-button" hidden>展开全部题目</button>
-<section id="learnPreview" hidden><h2>核对并保存答案</h2><p class="hint">已默认选中以下答案，可取消不需要的项目。默认仅适用于当前岗位链接。</p><div id="learnList"></div><button id="saveLearned">确认保存选中的答案</button></section>
+<section id="learnPreview" hidden><h2>核对并保存答案</h2><p class="hint">已默认选中以下答案，可取消不需要的项目。短答案默认存为通用答案，下次其他岗位也能用；长文默认只用于当前岗位链接。</p><div id="learnList"></div><button id="saveLearned">确认保存选中的答案</button></section>
 </main>
 <footer><button id="fill" class="primary" disabled hidden>填写</button><button id="cancel" hidden>停止</button><p id="aiNote" class="hint" hidden></p><p class="hint">不会自动提交，最后由你在网站提交。</p></footer>
 <script type="module" src="./assistant.js"></script>

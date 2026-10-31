@@ -1,7 +1,11 @@
-import { answerForFact, intentFitsQuestion, interpretField, memoryScopeMatches, normalize, validateValue } from "./planner.js";
+import { answerForFact, intentFitsQuestion, interpretField, memoryScopeMatches, memoryQuestionCompatible, normalize, validateValue } from "./planner.js";
 import { optionMatch } from "./optionMatch.js";
 import { parseDateValue } from "./dateValue.js";
 import { isOpenTextQuestion } from "./openText.js";
+import { splitName } from "./names.js";
+import { isSalaryField, isDirectSalaryQuestion, salaryAnswerFor } from "./salaryMatch.js";
+
+export { splitName };
 
 export const PAIRING_FORMAT = "application_field_pairing";
 export const BLOCKED_LABEL = /奖惩|处分|民族|出生|证件|身份证|研究|论文|证书|award|disciplin|ethnic|birth|national id|research|publication|certificat|first name|last name|surname|family name|given name|^姓(?:氏)?$|^名(?:字)?$/i;
@@ -41,7 +45,7 @@ export function pairingCandidates(plan) {
 }
 function publicField(item) {
   const constraints = {};
-  for (const key of ["required", "maxLength", "multiple", "min", "max", "pattern"]) {
+  for (const key of ["required", "maxLength", "multiple", "min", "max", "pattern", "salaryUnit"]) {
     const value = item.constraints?.[key];
     if (["string", "number", "boolean"].includes(typeof value) || value === null) constraints[key] = value;
   }
@@ -95,7 +99,8 @@ function nameQuestion(item, part) {
   if (part === "given_name") return /^(?:名|名字|first name|given name)$/.test(label);
   return false;
 }
-function memoryFits(item, memory) {
+function memoryFits(item, memory, language) {
+  if (!memoryQuestionCompatible(memory, item, language)) return false;
   if (normalize(item.label) === normalize(memory.question)) return true;
   const bindings = { [item.groupId]: item.entityId };
   const own = interpretField(item, [], bindings);
@@ -146,11 +151,18 @@ export function acceptPairs(raw, plan, facts, memories, { url, language, batchId
         reject("资料不存在、语言或主体不匹配"); continue;
       }
       const intent = fact.id.replace(/\.(zh|en)$/, "");
+      if (/^identity\.(?:full_name|preferred_name|surname|given_name)$/.test(intent) && item.fieldLanguage && factLanguage(fact) !== item.fieldLanguage) { reject("姓名语言与题目要求不匹配"); continue; }
       const transformedName = pair.transform !== "none" && /^identity\.full_name\.(?:zh|en)$/.test(fact.id) && nameQuestion(item, pair.transform);
       if (pair.transform !== "none" && !transformedName) { reject("姓名拆分只能用于对应的姓名题和完整姓名资料"); continue; }
       if (item.ruleConfidence === "high" && item.intent && item.intent !== intent && !transformedName) { reject("配对不能改变已明确的题意"); continue; }
       if (!intentFitsQuestion(item, intent) || (BLOCKED_LABEL.test(item.label) && !transformedName)) { reject("题意不匹配或此题需要在网页人工处理"); continue; }
       value = pair.transform === "none" ? fact.value : splitName(fact.value, pair.transform);
+      if (intent === "common_answer.expectedSalary") {
+        if (!isDirectSalaryQuestion(item.label)) { reject("此题不是明确的本人期望薪资题，请核对主体、时间或条件"); continue; }
+        const salary = salaryAnswerFor(item, value);
+        if (!salary.ok) { reject(salary.reason); continue; }
+        value = salary.answer;
+      }
       update = { fieldId: item.fieldId, intent, factIds: [fact.id], memoryId: null, memoryVersion: null,
         source: "AI 配对 · " + fact.label, status: "review", reason: "AI 判断用这项资料，请核对", selected: false,
         needsSemanticReview: false, semanticReviewed: true, ruleConfidence: "none",
@@ -159,11 +171,25 @@ export function acceptPairs(raw, plan, facts, memories, { url, language, batchId
     } else {
       const candidates = memories.filter((memory) => memory.id === pair.memoryId);
       const memory = candidates[0];
+      const meaning = interpretField(item);
+      const requiredLanguage = /^identity\.(?:full_name|preferred_name|surname|given_name)$/.test(meaning.baseIntent)
+        ? meaning.fieldLanguage || language : language;
       if (pair.factId !== null || pair.transform !== "none" || candidates.length !== 1 || memory.confirmed !== true || memory.language !== language
-        || memory.entityId !== item.entityId || !memoryScopeMatches(memory, url) || !(memoryFits(item, memory) || isOpenTextQuestion(item) && isOpenTextQuestion({ ...item, label: memory.question, intent: "", ruleConfidence: "none" }))) {
+        || memory.language !== requiredLanguage
+        || memory.entityId !== item.entityId || !memoryScopeMatches(memory, url)) {
         reject("记忆未确认、题意、语言、主体或页面范围不匹配"); continue;
       }
       value = memory.answer;
+      const sourceUnit = memory.constraints?.salaryUnit || memory.salaryUnit || "";
+      if (isSalaryField(item) || isSalaryField({ label: memory.question, constraints: { salaryUnit: sourceUnit } })) {
+        const salary = salaryAnswerFor(item, value, { question: memory.question, salaryUnit: sourceUnit });
+        if (!salary.ok) { reject(salary.reason); continue; }
+        value = salary.answer;
+      }
+      if (!memoryQuestionCompatible(memory, item, language) || !(memoryFits(item, memory, language)
+        || isOpenTextQuestion(item) && isOpenTextQuestion({ ...item, label: memory.question, intent: "", ruleConfidence: "none" }))) {
+        reject("记忆未确认、题意、语言、主体或页面范围不匹配"); continue;
+      }
       update = { fieldId: item.fieldId, factIds: [], memoryId: memory.id, memoryVersion: memory.updatedAt,
         source: "已确认问答记忆 · AI 配对", status: "review", reason: "AI 判断是同一个问题，请核对", selected: false,
         requiresSelection: isOpenTextQuestion(item), ...(isOpenTextQuestion(item) ? { selectionExplicit: false } : {}), needsSemanticReview: false, semanticReviewed: true, ruleConfidence: "none" };
@@ -184,19 +210,4 @@ export function acceptPairs(raw, plan, facts, memories, { url, language, batchId
     accepted.push({ ...update, answer });
   }
   return { accepted, errors };
-}
-
-const COMPOUND_SURNAMES = ["欧阳", "司马", "上官", "诸葛", "东方", "皇甫", "尉迟", "公孙", "慕容", "长孙", "宇文", "司徒", "夏侯", "轩辕", "令狐", "钟离", "闾丘", "澹台", "申屠", "太史", "端木", "南宫", "西门", "独孤", "呼延", "百里"];
-export function splitName(fullName, part) {
-  if (!["surname", "given_name"].includes(part)) return "";
-  const name = text(fullName).trim();
-  if (/\p{Script=Han}/u.test(name)) {
-    const characters = [...name];
-    if (characters.length < 2) return "";
-    const length = COMPOUND_SURNAMES.some((surname) => name.startsWith(surname)) ? 2 : 1;
-    return (part === "surname" ? characters.slice(0, length) : characters.slice(length)).join("").trim();
-  }
-  const words = name.split(/\s+/).filter(Boolean);
-  if (words.length < 2) return "";
-  return part === "surname" ? words.at(-1) : words.slice(0, -1).join(" ");
 }

@@ -1,7 +1,7 @@
 
 ========================================================================
 FILE: application-tracker-extension/scripts/browser-tests.mjs
-SHA256: 6f5ccf1204298e0c2e4cbcadbcffad0460d031c931a5f2f95b0f5fb5b88e3aa6
+SHA256: 311ae3b5ccba6b984a80314e6bea6c051a68b68123eeaf20afc26820dc8aa4b2
 L0001 | import assert from "node:assert/strict";
 L0002 | import { createServer } from "node:http";
 L0003 | import { readFile, mkdir } from "node:fs/promises";
@@ -106,214 +106,226 @@ L0101 |     const s = await fixture('<label>是否<select><option value="">请�
 L0102 |     assert.equal((await action(s, s.fields[0], "是")).status, "failed");
 L0103 |     assert.equal((await action(s, s.fields[0], "不是")).status, "verified");
 L0104 |   });
-L0105 |   await check("wrapped select labels exclude options and retain nested question and radio text", async () => {
-L0106 |     const s = await fixture('<section><h2>教育经历</h2><label><span>学</span><strong>历</strong><select id="degree-label"><option value="">请选择</option><optgroup label="学位"><option>本科</option><option>硕士</option></optgroup></select></label></section><fieldset><legend>性别</legend><label><input type="radio" name="g" value="男"><span>男</span></label><label><input type="radio" name="g" value="女"><span>女</span></label></fieldset>');
-L0107 |     const degree = s.fields.find((field) => field.kind === "select");
-L0108 |     const gender = s.fields.find((field) => field.kind === "radio");
-L0109 |     assert.equal(degree.label, "学历"); assert.equal(degree.labelSource, "label");
-L0110 |     assert.deepEqual(degree.options.map((option) => option.text), ["请选择", "本科", "硕士"]);
-L0111 |     assert.equal(gender.label, "性别"); assert.deepEqual(gender.options.map((option) => option.text), ["男", "女"]);
-L0112 |     assert.equal((await action(s, degree, "硕士")).status, "verified");
-L0113 |     assert.equal(await page.locator("#degree-label").inputValue(), "硕士");
-L0114 |     assert.equal((await action(s, gender, "女")).status, "verified");
-L0115 |     assert.equal(await page.locator('[name="g"][value="女"]').isChecked(), true);
+L0105 |   await check("degree synonym with a curly apostrophe is filled and verified in the page", async () => {
+L0106 |     const s = await fixture('<label>Degree<select id="curly-degree"><option value="">Select</option><option value="master">Master’s Degree</option><option value="bachelor">Bachelor’s Degree</option></select></label>');
+L0107 |     assert.equal((await action(s, s.fields[0], "Master")).status, "verified");
+L0108 |     assert.equal(await page.locator("#curly-degree").inputValue(), "master");
+L0109 |   });
+L0110 |   await check("a salary boundary cannot choose an interval through a numeric substring", async () => {
+L0111 |     const s = await fixture('<label>期望薪资<select id="salary-range"><option value="">请选择</option><option value="low">10-20万/年</option><option value="high">20-30万/年</option></select></label>');
+L0112 |     assert.equal((await action(s, s.fields[0], "20万/年")).status, "failed");
+L0113 |     assert.equal(await page.locator("#salary-range").inputValue(), "");
+L0114 |     assert.equal((await action(s, s.fields[0], "10-20万/年")).status, "verified");
+L0115 |     assert.equal(await page.locator("#salary-range").inputValue(), "low");
 L0116 |   });
-L0117 |   await check("container label excludes embedded controls without losing child question text", async () => {
-L0118 |     const s = await fixture('<div class="ant-form-item"><label class="ant-form-item-label"><span>学校</span><em>名称</em><button type="button">展开</button><span role="listbox" hidden><span role="option">其他学校</span></span></label><input id="school-label"></div>');
-L0119 |     assert.equal(s.fields.length, 1); assert.equal(s.fields[0].label, "学校名称");
-L0120 |     assert.equal(s.fields[0].labelSource, "container");
-L0121 |     assert.ok(s.fields[0].contextEvidence.some((item) => item.source === "label" && item.text === "学校名称"));
-L0122 |   });
-L0123 |   await check("radio group selects real No option, not unchecked Yes", async () => {
-L0124 |     const s = await fixture('<fieldset><legend>需要签证吗</legend><label><input type="radio" name="visa" value="y">是</label><label><input type="radio" name="visa" value="n">否</label></fieldset>');
-L0125 |     assert.equal(s.fields.length, 1); assert.equal(s.fields[0].label, "需要签证吗");
-L0126 |     assert.equal((await action(s, s.fields[0], "否")).status, "verified"); assert.equal(await page.locator('[value="n"]').isChecked(), true);
-L0127 |   });
-L0128 |   await check("checkbox group verifies complete selected set", async () => {
-L0129 |     const s = await fixture('<fieldset><legend>语言能力</legend><label><input type="checkbox" name="language" value="zh">中文</label><label><input type="checkbox" name="language" value="en">English</label></fieldset>');
-L0130 |     assert.equal(s.fields.length, 1); assert.equal((await action(s, s.fields[0], JSON.stringify(["中文", "English"]))).status, "verified");
-L0131 |   });
-L0132 |   await check("password file and consent are unsupported and password is not read", async () => {
-L0133 |     const s = await fixture('<label>密码<input type="password" value="secret"></label><label>简历<input type="file"></label><label><input type="checkbox">同意条款</label>');
-L0134 |     assert.ok(s.fields.every((f) => !f.supported)); assert.ok(!JSON.stringify(s).includes("secret"));
-L0135 |   });
-L0136 |   await check("controlled deferred input reset is not a success", async () => {
-L0137 |     const s = await fixture('<label>姓名<input id="name"></label>');
-L0138 |     await page.locator("#name").evaluate((el) => el.addEventListener("input", () => setTimeout(() => el.value = "", 180)));
-L0139 |     assert.equal((await action(s, s.fields[0], "Example")).status, "failed");
-L0140 |   });
-L0141 |   await check("invalid email is not a success", async () => {
-L0142 |     const s = await fixture('<label>邮箱<input type="email"></label>');
-L0143 |     assert.equal((await action(s, s.fields[0], "bad-address")).status, "failed");
-L0144 |   });
-L0145 |   await check("operation ids make retries idempotent", async () => {
-L0146 |     const s = await fixture('<label>姓名<input></label>'); const operationId = crypto.randomUUID();
-L0147 |     const first = await action(s, s.fields[0], "Example", { operationId });
-L0148 |     const second = await action(s, s.fields[0], "Other", { operationId }); assert.deepEqual(second, first);
-L0149 |   });
-L0150 |   await check("undo restores required empty baseline and preserves later user edit", async () => {
-L0151 |     const s = await fixture('<label>姓名<input id="name" required></label>');
-L0152 |     await action(s, s.fields[0], "Example");
-L0153 |     assert.equal((await action(s, s.fields[0], "", { action: "undo", expected: "Example" })).status, "verified");
-L0154 |     await page.locator("#name").fill("User edit");
-L0155 |     assert.equal((await action(s, s.fields[0], "", { action: "undo", expected: "Example" })).status, "skipped");
+L0117 |   await check("wrapped select labels exclude options and retain nested question and radio text", async () => {
+L0118 |     const s = await fixture('<section><h2>教育经历</h2><label><span>学</span><strong>历</strong><select id="degree-label"><option value="">请选择</option><optgroup label="学位"><option>本科</option><option>硕士</option></optgroup></select></label></section><fieldset><legend>性别</legend><label><input type="radio" name="g" value="男"><span>男</span></label><label><input type="radio" name="g" value="女"><span>女</span></label></fieldset>');
+L0119 |     const degree = s.fields.find((field) => field.kind === "select");
+L0120 |     const gender = s.fields.find((field) => field.kind === "radio");
+L0121 |     assert.equal(degree.label, "学历"); assert.equal(degree.labelSource, "label");
+L0122 |     assert.deepEqual(degree.options.map((option) => option.text), ["请选择", "本科", "硕士"]);
+L0123 |     assert.equal(gender.label, "性别"); assert.deepEqual(gender.options.map((option) => option.text), ["男", "女"]);
+L0124 |     assert.equal((await action(s, degree, "硕士")).status, "verified");
+L0125 |     assert.equal(await page.locator("#degree-label").inputValue(), "硕士");
+L0126 |     assert.equal((await action(s, gender, "女")).status, "verified");
+L0127 |     assert.equal(await page.locator('[name="g"][value="女"]').isChecked(), true);
+L0128 |   });
+L0129 |   await check("container label excludes embedded controls without losing child question text", async () => {
+L0130 |     const s = await fixture('<div class="ant-form-item"><label class="ant-form-item-label"><span>学校</span><em>名称</em><button type="button">展开</button><span role="listbox" hidden><span role="option">其他学校</span></span></label><input id="school-label"></div>');
+L0131 |     assert.equal(s.fields.length, 1); assert.equal(s.fields[0].label, "学校名称");
+L0132 |     assert.equal(s.fields[0].labelSource, "container");
+L0133 |     assert.ok(s.fields[0].contextEvidence.some((item) => item.source === "label" && item.text === "学校名称"));
+L0134 |   });
+L0135 |   await check("radio group selects real No option, not unchecked Yes", async () => {
+L0136 |     const s = await fixture('<fieldset><legend>需要签证吗</legend><label><input type="radio" name="visa" value="y">是</label><label><input type="radio" name="visa" value="n">否</label></fieldset>');
+L0137 |     assert.equal(s.fields.length, 1); assert.equal(s.fields[0].label, "需要签证吗");
+L0138 |     assert.equal((await action(s, s.fields[0], "否")).status, "verified"); assert.equal(await page.locator('[value="n"]').isChecked(), true);
+L0139 |   });
+L0140 |   await check("checkbox group verifies complete selected set", async () => {
+L0141 |     const s = await fixture('<fieldset><legend>语言能力</legend><label><input type="checkbox" name="language" value="zh">中文</label><label><input type="checkbox" name="language" value="en">English</label></fieldset>');
+L0142 |     assert.equal(s.fields.length, 1); assert.equal((await action(s, s.fields[0], JSON.stringify(["中文", "English"]))).status, "verified");
+L0143 |   });
+L0144 |   await check("password file and consent are unsupported and password is not read", async () => {
+L0145 |     const s = await fixture('<label>密码<input type="password" value="secret"></label><label>简历<input type="file"></label><label><input type="checkbox">同意条款</label>');
+L0146 |     assert.ok(s.fields.every((f) => !f.supported)); assert.ok(!JSON.stringify(s).includes("secret"));
+L0147 |   });
+L0148 |   await check("controlled deferred input reset is not a success", async () => {
+L0149 |     const s = await fixture('<label>姓名<input id="name"></label>');
+L0150 |     await page.locator("#name").evaluate((el) => el.addEventListener("input", () => setTimeout(() => el.value = "", 180)));
+L0151 |     assert.equal((await action(s, s.fields[0], "Example")).status, "failed");
+L0152 |   });
+L0153 |   await check("invalid email is not a success", async () => {
+L0154 |     const s = await fixture('<label>邮箱<input type="email"></label>');
+L0155 |     assert.equal((await action(s, s.fields[0], "bad-address")).status, "failed");
 L0156 |   });
-L0157 |   await check("open shadow root is scanned and filled", async () => {
-L0158 |     await fixture('<div id="host"></div>');
-L0159 |     await page.locator("#host").evaluate((el) => el.attachShadow({ mode: "open" }).innerHTML = '<label>邮箱<input type="email"></label>');
-L0160 |     const s = await page.evaluate(pageBridge, { action: "scan" }); assert.equal(s.fields.length, 1);
-L0161 |     assert.equal((await action(s, s.fields[0], "test@example.com")).status, "verified");
-L0162 |   });
-L0163 |   await check("custom dropdown only selects real options and verifies committed text", async () => {
-L0164 |     const s = await fixture('<label>学历</label><div class="sd-Select-container" role="combobox" aria-label="学历" aria-controls="menu" style="min-height:24px"><span class="sd-Select-value"></span></div><div id="menu" role="listbox" hidden><div role="option">硕士</div><div role="option">本科</div></div>');
-L0165 |     await page.evaluate(() => { const box = document.querySelector('[role="combobox"]'); const menu = document.getElementById("menu"); box.onclick = () => menu.hidden = false; menu.onclick = (e) => { box.firstChild.textContent = e.target.textContent; menu.hidden = true; }; });
-L0166 |     assert.equal((await action(s, s.fields[0], "硕士")).status, "verified");
-L0167 |   });
-L0168 |   await check("frame targets are isolated even when local ids repeat", async () => {
-L0169 |     await fixture('<label>主页面搜索<input></label><iframe srcdoc="<label>学校<input></label>"></iframe>');
-L0170 |     const frame = page.frames()[1]; await frame.waitForSelector("input");
-L0171 |     const main = await page.evaluate(pageBridge, { action: "scan" }); const child = await frame.evaluate(pageBridge, { action: "scan" });
-L0172 |     await assert.rejects(frame.evaluate(pageBridge, { action: "fill", token: main.token, scanId: main.scanId, url: main.url, fieldId: main.fields[0].fieldId, operationId: crypto.randomUUID(), value: "wrong" }));
-L0173 |     assert.equal(await frame.locator("input").inputValue(), ""); assert.notEqual(child.token, main.token);
+L0157 |   await check("operation ids make retries idempotent", async () => {
+L0158 |     const s = await fixture('<label>姓名<input></label>'); const operationId = crypto.randomUUID();
+L0159 |     const first = await action(s, s.fields[0], "Example", { operationId });
+L0160 |     const second = await action(s, s.fields[0], "Other", { operationId }); assert.deepEqual(second, first);
+L0161 |   });
+L0162 |   await check("undo restores required empty baseline and preserves later user edit", async () => {
+L0163 |     const s = await fixture('<label>姓名<input id="name" required></label>');
+L0164 |     await action(s, s.fields[0], "Example");
+L0165 |     assert.equal((await action(s, s.fields[0], "", { action: "undo", expected: "Example" })).status, "verified");
+L0166 |     await page.locator("#name").fill("User edit");
+L0167 |     assert.equal((await action(s, s.fields[0], "", { action: "undo", expected: "Example" })).status, "skipped");
+L0168 |   });
+L0169 |   await check("open shadow root is scanned and filled", async () => {
+L0170 |     await fixture('<div id="host"></div>');
+L0171 |     await page.locator("#host").evaluate((el) => el.attachShadow({ mode: "open" }).innerHTML = '<label>邮箱<input type="email"></label>');
+L0172 |     const s = await page.evaluate(pageBridge, { action: "scan" }); assert.equal(s.fields.length, 1);
+L0173 |     assert.equal((await action(s, s.fields[0], "test@example.com")).status, "verified");
 L0174 |   });
-L0175 |   await check("inspection exposes stable semantic options and restores closed menu", async () => {
-L0176 |     const s = await dropdown();
-L0177 |     const observed = await inspect(s, s.fields[0]);
-L0178 |     assert.equal(observed.status, "inspected"); assert.equal(observed.restored, true);
-L0179 |     assert.equal(observed.field.options[0].text, "Master’s degree"); assert.equal(observed.options[2].disabled, true);
-L0180 |     assert.equal(await page.locator("#degrees").isVisible(), false);
-L0181 |     assert.equal(await page.locator(".selected-value").textContent(), "");
-L0182 |     const again = await inspect(s, s.fields[0]);
-L0183 |     assert.deepEqual(again.options.map((o) => o.id), observed.options.map((o) => o.id));
-L0184 |     const result = await action(s, s.fields[0], observed.options[0].text, { optionId: observed.options[0].id });
-L0185 |     assert.equal(result.status, "verified");
+L0175 |   await check("custom dropdown only selects real options and verifies committed text", async () => {
+L0176 |     const s = await fixture('<label>学历</label><div class="sd-Select-container" role="combobox" aria-label="学历" aria-controls="menu" style="min-height:24px"><span class="sd-Select-value"></span></div><div id="menu" role="listbox" hidden><div role="option">硕士</div><div role="option">本科</div></div>');
+L0177 |     await page.evaluate(() => { const box = document.querySelector('[role="combobox"]'); const menu = document.getElementById("menu"); box.onclick = () => menu.hidden = false; menu.onclick = (e) => { box.firstChild.textContent = e.target.textContent; menu.hidden = true; }; });
+L0178 |     assert.equal((await action(s, s.fields[0], "硕士")).status, "verified");
+L0179 |   });
+L0180 |   await check("frame targets are isolated even when local ids repeat", async () => {
+L0181 |     await fixture('<label>主页面搜索<input></label><iframe srcdoc="<label>学校<input></label>"></iframe>');
+L0182 |     const frame = page.frames()[1]; await frame.waitForSelector("input");
+L0183 |     const main = await page.evaluate(pageBridge, { action: "scan" }); const child = await frame.evaluate(pageBridge, { action: "scan" });
+L0184 |     await assert.rejects(frame.evaluate(pageBridge, { action: "fill", token: main.token, scanId: main.scanId, url: main.url, fieldId: main.fields[0].fieldId, operationId: crypto.randomUUID(), value: "wrong" }));
+L0185 |     assert.equal(await frame.locator("input").inputValue(), ""); assert.notEqual(child.token, main.token);
 L0186 |   });
-L0187 |   await check("late options wait for loading completion before selection", async () => {
-L0188 |     const s = await dropdown({ delay: 1050 });
-L0189 |     assert.equal((await inspect(s, s.fields[0])).status, "inspected");
-L0190 |     assert.equal((await action(s, s.fields[0], "Master’s degree")).status, "verified");
-L0191 |   });
-L0192 |   await check("inspection preserves a menu that was already open", async () => {
-L0193 |     const s = await dropdown(); await page.locator("#degree").click();
-L0194 |     const result = await inspect(s, s.fields[0]);
-L0195 |     assert.equal(result.status, "inspected"); assert.equal(result.restored, true);
-L0196 |     assert.equal(await page.locator("#degrees").isVisible(), true);
-L0197 |   });
-L0198 |   await check("inspection never invents search text and restores an explicit query", async () => {
-L0199 |     const s = await dropdown({ delay: 550, search: true });
-L0200 |     assert.equal((await inspect(s, s.fields[0])).status, "inspected");
-L0201 |     assert.equal(await page.locator("#degree input").inputValue(), "");
-L0202 |     const searched = await inspect(s, s.fields[0], { query: "Master" });
-L0203 |     assert.equal(searched.status, "inspected"); assert.equal(searched.options.length, 1);
-L0204 |     assert.equal(await page.locator("#degree input").inputValue(), "");
-L0205 |     assert.equal((await action(s, s.fields[0], "Master’s degree")).status, "verified");
-L0206 |   });
-L0207 |   await check("changed inspected candidates require another review", async () => {
-L0208 |     const s = await dropdown(); await inspect(s, s.fields[0]);
-L0209 |     await page.evaluate(() => {
-L0210 |       const box = document.getElementById("degree"); const menu = document.getElementById("degrees");
-L0211 |       box.onclick = () => { menu.hidden = false; menu.setAttribute("aria-busy", "false"); box.setAttribute("aria-expanded", "true"); menu.innerHTML = '<div role="option">Different degree</div>'; };
-L0212 |     });
-L0213 |     const result = await action(s, s.fields[0], "Master’s degree");
-L0214 |     assert.equal(result.code, "OPTIONS_CHANGED"); assert.equal(result.retryable, false);
-L0215 |     assert.equal(await page.locator(".selected-value").textContent(), "");
-L0216 |   });
-L0217 |   await check("manual typing during dropdown wait stops selection without overwriting", async () => {
-L0218 |     const s = await dropdown({ delay: 900, search: true });
-L0219 |     const pending = action(s, s.fields[0], "Master’s degree");
-L0220 |     await page.locator("#degrees").waitFor({ state: "visible" });
-L0221 |     await page.locator("#degree input").fill("My manual query");
-L0222 |     const result = await pending;
-L0223 |     assert.equal(result.code, "USER_EDITED"); assert.equal(result.status, "skipped");
-L0224 |     assert.equal(await page.locator("#degree input").inputValue(), "My manual query");
-L0225 |     assert.equal(await page.locator(".selected-value").textContent(), "");
-L0226 |   });
-L0227 |   await check("manual typing during verification remains intact", async () => {
-L0228 |     const s = await fixture('<label>姓名<input id="name"></label>');
-L0229 |     const pending = action(s, s.fields[0], "Example");
-L0230 |     await page.waitForFunction(() => document.getElementById("name").value === "Example");
-L0231 |     await page.locator("#name").fill("User correction");
-L0232 |     const result = await pending;
-L0233 |     assert.equal(result.code, "USER_EDITED"); assert.equal(await page.locator("#name").inputValue(), "User correction");
-L0234 |   });
-L0235 |   await check("equivalent replacement during verification retains operation and undo", async () => {
-L0236 |     const s = await fixture('<label>姓名<input id="name"></label>');
-L0237 |     await page.locator("#name").evaluate((el) => el.addEventListener("input", () => setTimeout(() => el.replaceWith(el.cloneNode()), 100), { once: true }));
-L0238 |     const result = await action(s, s.fields[0], "Example");
-L0239 |     assert.equal(result.status, "verified"); assert.equal(result.rebound, true);
-L0240 |     assert.equal((await action(s, s.fields[0], "", { action: "undo", expected: "Example" })).status, "verified");
-L0241 |   });
-L0242 |   await check("ambiguous semantic replacements and edited replacements are rejected", async () => {
-L0243 |     let s = await fixture('<div><label>姓名<input></label></div><div><label>姓名<input></label></div>');
-L0244 |     await page.locator("input").first().evaluate((el) => el.replaceWith(el.cloneNode()));
-L0245 |     assert.equal((await action(s, s.fields[0], "Example")).code, "AMBIGUOUS_REPLACEMENT");
-L0246 |     assert.deepEqual(await page.locator("input").evaluateAll((nodes) => nodes.map((el) => el.value)), ["", ""]);
-L0247 |     s = await fixture('<label>姓名<input id="name"></label>');
-L0248 |     await page.locator("input").evaluate((el) => { const clone = el.cloneNode(); clone.value = "User edit"; el.replaceWith(clone); });
-L0249 |     assert.equal((await action(s, s.fields[0], "Example")).code, "USER_EDITED");
-L0250 |     assert.equal(await page.locator("input").inputValue(), "User edit");
-L0251 |   });
-L0252 |   await check("unsafe menu restoration reports an explicit reason without selecting", async () => {
-L0253 |     const s = await dropdown({ closeable: false });
-L0254 |     const result = await inspect(s, s.fields[0]);
-L0255 |     assert.equal(result.code, "MENU_RESTORE_FAILED"); assert.equal(result.restored, false);
-L0256 |     assert.equal(await page.locator(".selected-value").textContent(), "");
-L0257 |   });
-L0258 |   await check("scan records conflicting family context without reading password values", async () => {
-L0259 |     const s = await fixture('<form><h2>工作经历</h2><fieldset><legend>家庭成员</legend><label>父亲职位<input></label><label>密码<input type="password" value="hidden-secret"></label></fieldset></form>');
-L0260 |     assert.equal(s.fields[0].entityHint, "family"); assert.ok(s.fields[0].contextConflicts.length);
-L0261 |     assert.ok(s.fields[0].contextEvidence.some((item) => item.source === "group" && item.text === "家庭成员"));
-L0262 |     assert.equal(JSON.stringify(s).includes("hidden-secret"), false);
+L0187 |   await check("inspection exposes stable semantic options and restores closed menu", async () => {
+L0188 |     const s = await dropdown();
+L0189 |     const observed = await inspect(s, s.fields[0]);
+L0190 |     assert.equal(observed.status, "inspected"); assert.equal(observed.restored, true);
+L0191 |     assert.equal(observed.field.options[0].text, "Master’s degree"); assert.equal(observed.options[2].disabled, true);
+L0192 |     assert.equal(await page.locator("#degrees").isVisible(), false);
+L0193 |     assert.equal(await page.locator(".selected-value").textContent(), "");
+L0194 |     const again = await inspect(s, s.fields[0]);
+L0195 |     assert.deepEqual(again.options.map((o) => o.id), observed.options.map((o) => o.id));
+L0196 |     const result = await action(s, s.fields[0], observed.options[0].text, { optionId: observed.options[0].id });
+L0197 |     assert.equal(result.status, "verified");
+L0198 |   });
+L0199 |   await check("late options wait for loading completion before selection", async () => {
+L0200 |     const s = await dropdown({ delay: 1050 });
+L0201 |     assert.equal((await inspect(s, s.fields[0])).status, "inspected");
+L0202 |     assert.equal((await action(s, s.fields[0], "Master’s degree")).status, "verified");
+L0203 |   });
+L0204 |   await check("inspection preserves a menu that was already open", async () => {
+L0205 |     const s = await dropdown(); await page.locator("#degree").click();
+L0206 |     const result = await inspect(s, s.fields[0]);
+L0207 |     assert.equal(result.status, "inspected"); assert.equal(result.restored, true);
+L0208 |     assert.equal(await page.locator("#degrees").isVisible(), true);
+L0209 |   });
+L0210 |   await check("inspection never invents search text and restores an explicit query", async () => {
+L0211 |     const s = await dropdown({ delay: 550, search: true });
+L0212 |     assert.equal((await inspect(s, s.fields[0])).status, "inspected");
+L0213 |     assert.equal(await page.locator("#degree input").inputValue(), "");
+L0214 |     const searched = await inspect(s, s.fields[0], { query: "Master" });
+L0215 |     assert.equal(searched.status, "inspected"); assert.equal(searched.options.length, 1);
+L0216 |     assert.equal(await page.locator("#degree input").inputValue(), "");
+L0217 |     assert.equal((await action(s, s.fields[0], "Master’s degree")).status, "verified");
+L0218 |   });
+L0219 |   await check("changed inspected candidates require another review", async () => {
+L0220 |     const s = await dropdown(); await inspect(s, s.fields[0]);
+L0221 |     await page.evaluate(() => {
+L0222 |       const box = document.getElementById("degree"); const menu = document.getElementById("degrees");
+L0223 |       box.onclick = () => { menu.hidden = false; menu.setAttribute("aria-busy", "false"); box.setAttribute("aria-expanded", "true"); menu.innerHTML = '<div role="option">Different degree</div>'; };
+L0224 |     });
+L0225 |     const result = await action(s, s.fields[0], "Master’s degree");
+L0226 |     assert.equal(result.code, "OPTIONS_CHANGED"); assert.equal(result.retryable, false);
+L0227 |     assert.equal(await page.locator(".selected-value").textContent(), "");
+L0228 |   });
+L0229 |   await check("manual typing during dropdown wait stops selection without overwriting", async () => {
+L0230 |     const s = await dropdown({ delay: 900, search: true });
+L0231 |     const pending = action(s, s.fields[0], "Master’s degree");
+L0232 |     await page.locator("#degrees").waitFor({ state: "visible" });
+L0233 |     await page.locator("#degree input").fill("My manual query");
+L0234 |     const result = await pending;
+L0235 |     assert.equal(result.code, "USER_EDITED"); assert.equal(result.status, "skipped");
+L0236 |     assert.equal(await page.locator("#degree input").inputValue(), "My manual query");
+L0237 |     assert.equal(await page.locator(".selected-value").textContent(), "");
+L0238 |   });
+L0239 |   await check("manual typing during verification remains intact", async () => {
+L0240 |     const s = await fixture('<label>姓名<input id="name"></label>');
+L0241 |     const pending = action(s, s.fields[0], "Example");
+L0242 |     await page.waitForFunction(() => document.getElementById("name").value === "Example");
+L0243 |     await page.locator("#name").fill("User correction");
+L0244 |     const result = await pending;
+L0245 |     assert.equal(result.code, "USER_EDITED"); assert.equal(await page.locator("#name").inputValue(), "User correction");
+L0246 |   });
+L0247 |   await check("equivalent replacement during verification retains operation and undo", async () => {
+L0248 |     const s = await fixture('<label>姓名<input id="name"></label>');
+L0249 |     await page.locator("#name").evaluate((el) => el.addEventListener("input", () => setTimeout(() => el.replaceWith(el.cloneNode()), 100), { once: true }));
+L0250 |     const result = await action(s, s.fields[0], "Example");
+L0251 |     assert.equal(result.status, "verified"); assert.equal(result.rebound, true);
+L0252 |     assert.equal((await action(s, s.fields[0], "", { action: "undo", expected: "Example" })).status, "verified");
+L0253 |   });
+L0254 |   await check("ambiguous semantic replacements and edited replacements are rejected", async () => {
+L0255 |     let s = await fixture('<div><label>姓名<input></label></div><div><label>姓名<input></label></div>');
+L0256 |     await page.locator("input").first().evaluate((el) => el.replaceWith(el.cloneNode()));
+L0257 |     assert.equal((await action(s, s.fields[0], "Example")).code, "AMBIGUOUS_REPLACEMENT");
+L0258 |     assert.deepEqual(await page.locator("input").evaluateAll((nodes) => nodes.map((el) => el.value)), ["", ""]);
+L0259 |     s = await fixture('<label>姓名<input id="name"></label>');
+L0260 |     await page.locator("input").evaluate((el) => { const clone = el.cloneNode(); clone.value = "User edit"; el.replaceWith(clone); });
+L0261 |     assert.equal((await action(s, s.fields[0], "Example")).code, "USER_EDITED");
+L0262 |     assert.equal(await page.locator("input").inputValue(), "User edit");
 L0263 |   });
-L0264 |   await check("autocomplete input itself exposes options and verifies its committed value", async () => {
-L0265 |     const s = await fixture('<label>学校<input id="school" role="combobox" aria-autocomplete="list" aria-controls="schools" aria-expanded="false"></label><div id="schools" role="listbox" hidden><div role="option">Example University</div></div>');
-L0266 |     await page.evaluate(() => {
-L0267 |       const input = document.getElementById("school"); const menu = document.getElementById("schools");
-L0268 |       input.onclick = () => { menu.hidden = false; input.setAttribute("aria-expanded", "true"); };
-L0269 |       input.onkeydown = (event) => { if (event.key === "Escape") { menu.hidden = true; input.setAttribute("aria-expanded", "false"); } };
-L0270 |       menu.onclick = (event) => { input.value = event.target.textContent; menu.hidden = true; input.setAttribute("aria-expanded", "false"); };
-L0271 |     });
-L0272 |     assert.equal((await inspect(s, s.fields[0])).status, "inspected");
-L0273 |     assert.equal((await action(s, s.fields[0], "Example University")).status, "verified");
-L0274 |     assert.equal(await page.locator("#school").inputValue(), "Example University");
+L0264 |   await check("unsafe menu restoration reports an explicit reason without selecting", async () => {
+L0265 |     const s = await dropdown({ closeable: false });
+L0266 |     const result = await inspect(s, s.fields[0]);
+L0267 |     assert.equal(result.code, "MENU_RESTORE_FAILED"); assert.equal(result.restored, false);
+L0268 |     assert.equal(await page.locator(".selected-value").textContent(), "");
+L0269 |   });
+L0270 |   await check("scan records conflicting family context without reading password values", async () => {
+L0271 |     const s = await fixture('<form><h2>工作经历</h2><fieldset><legend>家庭成员</legend><label>父亲职位<input></label><label>密码<input type="password" value="hidden-secret"></label></fieldset></form>');
+L0272 |     assert.equal(s.fields[0].entityHint, "family"); assert.ok(s.fields[0].contextConflicts.length);
+L0273 |     assert.ok(s.fields[0].contextEvidence.some((item) => item.source === "group" && item.text === "家庭成员"));
+L0274 |     assert.equal(JSON.stringify(s).includes("hidden-secret"), false);
 L0275 |   });
-L0276 |   await check("search waits for changed results even without a loading marker", async () => {
-L0277 |     const s = await dropdown({ search: true });
+L0276 |   await check("autocomplete input itself exposes options and verifies its committed value", async () => {
+L0277 |     const s = await fixture('<label>学校<input id="school" role="combobox" aria-autocomplete="list" aria-controls="schools" aria-expanded="false"></label><div id="schools" role="listbox" hidden><div role="option">Example University</div></div>');
 L0278 |     await page.evaluate(() => {
-L0279 |       const input = document.querySelector("#degree input");
-L0280 |       const clone = input.cloneNode(); input.replaceWith(clone);
-L0281 |       clone.addEventListener("input", () => {
-L0282 |         const query = clone.value;
-L0283 |         setTimeout(() => { if (query) document.getElementById("degrees").innerHTML = '<div role="option">Filtered degree</div>'; }, 700);
-L0284 |       });
-L0285 |     });
-L0286 |     await page.locator("#degree").click();
-L0287 |     await page.waitForFunction(() => document.querySelectorAll('#degrees [role="option"]').length === 3);
-L0288 |     const result = await inspect(s, s.fields[0], { query: "Filter" });
-L0289 |     assert.equal(result.status, "inspected"); assert.deepEqual(result.options.map((option) => option.text), ["Filtered degree"]);
-L0290 |     assert.equal(await page.locator("#degree input").inputValue(), "");
-L0291 |   });
-L0292 |   await check("a transient unopened menu gets only one bounded retry", async () => {
-L0293 |     const s = await dropdown();
-L0294 |     await page.evaluate(() => {
-L0295 |       const box = document.getElementById("degree"); const open = box.onclick; let attempts = 0;
-L0296 |       box.onclick = (event) => { box.dataset.attempts = String(++attempts); if (attempts > 1) open(event); };
+L0279 |       const input = document.getElementById("school"); const menu = document.getElementById("schools");
+L0280 |       input.onclick = () => { menu.hidden = false; input.setAttribute("aria-expanded", "true"); };
+L0281 |       input.onkeydown = (event) => { if (event.key === "Escape") { menu.hidden = true; input.setAttribute("aria-expanded", "false"); } };
+L0282 |       menu.onclick = (event) => { input.value = event.target.textContent; menu.hidden = true; input.setAttribute("aria-expanded", "false"); };
+L0283 |     });
+L0284 |     assert.equal((await inspect(s, s.fields[0])).status, "inspected");
+L0285 |     assert.equal((await action(s, s.fields[0], "Example University")).status, "verified");
+L0286 |     assert.equal(await page.locator("#school").inputValue(), "Example University");
+L0287 |   });
+L0288 |   await check("search waits for changed results even without a loading marker", async () => {
+L0289 |     const s = await dropdown({ search: true });
+L0290 |     await page.evaluate(() => {
+L0291 |       const input = document.querySelector("#degree input");
+L0292 |       const clone = input.cloneNode(); input.replaceWith(clone);
+L0293 |       clone.addEventListener("input", () => {
+L0294 |         const query = clone.value;
+L0295 |         setTimeout(() => { if (query) document.getElementById("degrees").innerHTML = '<div role="option">Filtered degree</div>'; }, 700);
+L0296 |       });
 L0297 |     });
-L0298 |     const result = await action(s, s.fields[0], "Master’s degree");
-L0299 |     assert.equal(result.status, "verified"); assert.equal(result.retries, 1);
-L0300 |     assert.equal(await page.locator("#degree").getAttribute("data-attempts"), "2");
-L0301 |   });
-L0302 |   await check("a native radio group reads its internal prompt without absorbing the option labels", async () => {
-L0303 |     const s = await fixture('<div><span>是否接受调剂</span><label><input type="radio" name="a">是</label><label><input type="radio" name="a">否</label></div>');
-L0304 |     assert.equal(s.fields.length, 1);
-L0305 |     assert.equal(s.fields[0].label, "是否接受调剂");
-L0306 |     assert.equal(s.fields[0].labelSource, "nearby");
-L0307 |     assert.equal(s.fields[0].supported, true);
-L0308 |     const result = await action(s, s.fields[0], "是");
-L0309 |     assert.equal(result.status, "verified");
-L0310 |   });
-L0311 |   console.log(`Browser cases passed: ${passed}`);
-L0312 | } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
+L0298 |     await page.locator("#degree").click();
+L0299 |     await page.waitForFunction(() => document.querySelectorAll('#degrees [role="option"]').length === 3);
+L0300 |     const result = await inspect(s, s.fields[0], { query: "Filter" });
+L0301 |     assert.equal(result.status, "inspected"); assert.deepEqual(result.options.map((option) => option.text), ["Filtered degree"]);
+L0302 |     assert.equal(await page.locator("#degree input").inputValue(), "");
+L0303 |   });
+L0304 |   await check("a transient unopened menu gets only one bounded retry", async () => {
+L0305 |     const s = await dropdown();
+L0306 |     await page.evaluate(() => {
+L0307 |       const box = document.getElementById("degree"); const open = box.onclick; let attempts = 0;
+L0308 |       box.onclick = (event) => { box.dataset.attempts = String(++attempts); if (attempts > 1) open(event); };
+L0309 |     });
+L0310 |     const result = await action(s, s.fields[0], "Master’s degree");
+L0311 |     assert.equal(result.status, "verified"); assert.equal(result.retries, 1);
+L0312 |     assert.equal(await page.locator("#degree").getAttribute("data-attempts"), "2");
+L0313 |   });
+L0314 |   await check("a native radio group reads its internal prompt without absorbing the option labels", async () => {
+L0315 |     const s = await fixture('<div><span>是否接受调剂</span><label><input type="radio" name="a">是</label><label><input type="radio" name="a">否</label></div>');
+L0316 |     assert.equal(s.fields.length, 1);
+L0317 |     assert.equal(s.fields[0].label, "是否接受调剂");
+L0318 |     assert.equal(s.fields[0].labelSource, "nearby");
+L0319 |     assert.equal(s.fields[0].supported, true);
+L0320 |     const result = await action(s, s.fields[0], "是");
+L0321 |     assert.equal(result.status, "verified");
+L0322 |   });
+L0323 |   console.log(`Browser cases passed: ${passed}`);
+L0324 | } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
 
 ========================================================================
 FILE: application-tracker-extension/scripts/choice-browser-tests.mjs
@@ -1201,267 +1213,3 @@ L0217 |   const readBackupState = () => memoryPage.evaluate(async () => (await i
 L0218 |   await memoryPage.evaluate(async () => {
 L0219 |     const { saveNewRecord, saveProfile, getProfile } = await import(chrome.runtime.getURL("src/storage.js"));
 L0220 |     const { getMemories, saveMemory } = await import(chrome.runtime.getURL("src/assistant/store.js"));
-L0221 |     await saveNewRecord({ company: "导出后新增的公司", role: "恢复测试岗位", source: "company_portal", portalLink: "https://example.com/after-backup", appliedDate: "2026-09-21", status: "applied" });
-L0222 |     await saveProfile({ ...await getProfile(), email: "changed-before-restore@example.com" });
-L0223 |     const memory = (await getMemories())[0];
-L0224 |     await saveMemory({ ...memory, answer: "导入前更新的答案" });
-L0225 |   });
-L0226 |   const beforeImport = await readBackupState();
-L0227 |   assert.equal(beforeImport.data.records.length, 17);
-L0228 |   await memoryPage.locator("#importBackup").setInputFiles(backupPath);
-L0229 |   await memoryPage.waitForFunction(() => !document.getElementById("backupPreview").hidden && !document.getElementById("confirmRestore").disabled);
-L0230 |   await memoryPage.locator("#restoreMode").selectOption("replace");
-L0231 |   await memoryPage.waitForFunction(() => !document.getElementById("confirmRestore").disabled && document.getElementById("restoreDescription").textContent.includes("替换全部"));
-L0232 |   assert.match(await memoryPage.locator("#backupSummary").textContent(), /备份包含 16 条投递/);
-L0233 |   assert.deepEqual((await readBackupState()).data, beforeImport.data, "A real backup preview must not write data");
-L0234 |   await memoryPage.locator("#confirmRestore").click();
-L0235 |   await memoryPage.waitForFunction(() => document.getElementById("backupPreview").hidden && document.getElementById("message").textContent.includes("恢复完成"));
-L0236 |   assert.deepEqual((await readBackupState()).data, downloadedBackup.data);
-L0237 |   assert.equal(await memoryPage.evaluate(async () => (await chrome.storage.local.get("applicationTracker.aiSettings"))["applicationTracker.aiSettings"].apiKey), apiKeyFixture);
-L0238 |   await memoryPage.locator("#restoreRecovery").waitFor({ state: "visible" });
-L0239 |   await memoryPage.locator("#restoreRecovery").click();
-L0240 |   await memoryPage.waitForFunction(() => !document.getElementById("backupPreview").hidden && !document.getElementById("confirmRestore").disabled);
-L0241 |   assert.match(await memoryPage.locator("#backupSummary").textContent(), /备份包含 17 条投递/);
-L0242 |   await memoryPage.locator("#confirmRestore").click();
-L0243 |   await memoryPage.waitForFunction(() => document.getElementById("backupPreview").hidden && document.getElementById("message").textContent.includes("恢复完成"));
-L0244 |   assert.deepEqual((await readBackupState()).data, beforeImport.data);
-L0245 |   assert.equal(await memoryPage.evaluate(async () => (await chrome.storage.local.get("applicationTracker.aiSettings"))["applicationTracker.aiSettings"].apiKey), apiKeyFixture);
-L0246 |   console.log("PASS real backup download, file preview, replacement and recovery round-trip preserve data and exclude API credentials");
-L0247 | 
-L0248 |   // A host permission allows DOM inspection, but it does not grant the distinct
-L0249 |   // captureVisibleTab privilege. Programmatic activation and opening the popup
-L0250 |   // document above deliberately do not simulate a user extension-action grant.
-L0251 |   await worker.evaluate((tabId) => chrome.tabs.update(tabId, { active: true }), ids.tabId);
-L0252 |   const deniedCapture = await panel.evaluate(async (tabId) => {
-L0253 |     const { scanPage } = await import(chrome.runtime.getURL("src/assistant/session.js"));
-L0254 |     const { captureVisualContext } = await import(chrome.runtime.getURL("src/assistant/visualCapture.js"));
-L0255 |     const snapshot = await scanPage(tabId);
-L0256 |     try {
-L0257 |       await captureVisualContext(snapshot);
-L0258 |       return { captured: true };
-L0259 |     } catch (error) {
-L0260 |       return { captured: false, code: error.code, message: error.message };
-L0261 |     }
-L0262 |   }, ids.tabId);
-L0263 |   assert.equal(deniedCapture.captured, false);
-L0264 |   assert.equal(deniedCapture.code, "VISUAL_PERMISSION");
-L0265 |   assert.match(deniedCapture.message, /重新点击扩展图标/);
-L0266 |   assert.match(deniedCapture.message, /继续使用网页文字识别/);
-L0267 |   const savedState = await panel.evaluate(async () => JSON.stringify({ local: await chrome.storage.local.get(null), session: await chrome.storage.session.get(null) }));
-L0268 |   assert.equal(savedState.includes("data:image/"), false, "A denied screenshot must not leave image data in extension storage");
-L0269 |   console.log("PASS real screenshot permission denial explains recovery and preserves the text-recognition fallback without storing images");
-L0270 | 
-L0271 |   const aiPage = await context.newPage();
-L0272 |   aiPage.on("pageerror", (error) => errors.push(error.message));
-L0273 |   const priorAiSettings = await worker.evaluate(async () => (await chrome.storage.local.get("applicationTracker.aiSettings"))["applicationTracker.aiSettings"]);
-L0274 |   await aiPage.goto(`chrome-extension://${extensionId}/src/ai/ai.html`);
-L0275 |   await aiPage.waitForFunction(() => document.querySelector('[name="apiKey"]').value === "fixture-key-must-never-be-exported");
-L0276 |   assert.equal(await aiPage.locator('[name="visionEnabled"]').isChecked(), false);
-L0277 |   await aiPage.locator('[name="visionEnabled"]').check();
-L0278 |   await aiPage.locator('button[type="submit"]').click();
-L0279 |   await aiPage.locator("#message").waitFor({ state: "visible" });
-L0280 |   await aiPage.reload();
-L0281 |   await aiPage.waitForFunction(() => document.querySelector('[name="visionEnabled"]').checked);
-L0282 |   const optedIn = await worker.evaluate(async () => (await chrome.storage.local.get("applicationTracker.aiSettings"))["applicationTracker.aiSettings"]);
-L0283 |   assert.equal(optedIn.visionEnabled, true);
-L0284 |   assert.equal(optedIn.enabled, false, "Screenshot opt-in must not independently enable AI calls");
-L0285 |   assert.equal(optedIn.model, priorAiSettings.model);
-L0286 |   assert.equal(optedIn.apiKey, priorAiSettings.apiKey);
-L0287 |   await aiPage.locator('[name="visionEnabled"]').uncheck();
-L0288 |   await aiPage.locator('button[type="submit"]').click();
-L0289 |   await aiPage.locator("#message").waitFor({ state: "visible" });
-L0290 |   assert.deepEqual(await worker.evaluate(async () => (await chrome.storage.local.get("applicationTracker.aiSettings"))["applicationTracker.aiSettings"]), priorAiSettings);
-L0291 |   await aiPage.close();
-L0292 |   console.log("PASS real AI settings screen persists screenshot opt-in and opt-out without enabling AI or changing the model and key");
-L0293 |   await target.goto(origin + "/cross");
-L0294 |   await target.frameLocator("iframe").locator("#website").waitFor();
-L0295 |   await preparePage();
-L0296 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled && document.getElementById("coverage").textContent.includes("1/2"));
-L0297 |   const crossOrigin = `http://localhost:${server.address().port}`;
-L0298 |   assert.equal(await panel.getByRole("button", { name: `允许读取内嵌表单（localhost:${server.address().port}）`, exact: true }).count(), 1);
-L0299 |   const crossState = await panel.evaluate(async (windowId) => {
-L0300 |     const { loadSession } = await import(chrome.runtime.getURL("src/assistant/store.js"));
-L0301 |     const saved = await loadSession(windowId);
-L0302 |     return { failedFrames: saved.snapshot.failedFrames, fields: saved.snapshot.fields.length, permissions: await chrome.permissions.getAll() };
-L0303 |   }, ids.windowId);
-L0304 |   assert.equal(crossState.failedFrames.length, 1);
-L0305 |   assert.equal(crossState.failedFrames[0].origin, crossOrigin);
-L0306 |   assert.ok(crossState.failedFrames[0].frameId > 0);
-L0307 |   assert.equal(crossState.fields, 5);
-L0308 |   assert.ok(!crossState.permissions.origins.some((pattern) => /localhost|<all_urls>/.test(pattern)), "An optional permission must not be granted by scanning");
-L0309 |   assert.equal(await target.frameLocator("iframe").locator("#website").inputValue(), "");
-L0310 |   console.log("PASS real cross-origin iframe denial preserves main-page preview and offers only that frame origin without requesting access automatically");
-L0311 |   await target.goto(`http://localhost:${server.address().port}/apply?token=private-test-token`);
-L0312 |   await preparePage();
-L0313 |   await panel.locator("#allowPageAccess").waitFor({ state: "visible" });
-L0314 |   assert.match(await panel.locator("#message").textContent(), /尚未获得.*读取权限/);
-L0315 |   assert.ok((await panel.locator("#allowPageAccess").textContent()).includes(`localhost:${server.address().port}`));
-L0316 |   const mainDenied = await panel.evaluate(async (tabId) => {
-L0317 |     const { scanPage } = await import(chrome.runtime.getURL("src/assistant/session.js"));
-L0318 |     try { await scanPage(tabId); return { unexpectedSuccess: true }; }
-L0319 |     catch (error) { return { code: error.code, message: error.message, origin: error.origin }; }
-L0320 |   }, ids.tabId);
-L0321 |   assert.equal(mainDenied.code, "PAGE_ACCESS_REQUIRED");
-L0322 |   assert.equal(mainDenied.origin, `http://localhost:${server.address().port}`);
-L0323 |   assert.equal(await panel.evaluate((origin) => chrome.permissions.contains({ origins: [origin + "/*"] }), mainDenied.origin), false);
-L0324 |   assert.ok(!mainDenied.message.includes("private-test-token"));
-L0325 |   const afterDeniedPermissions = await worker.evaluate(() => chrome.permissions.getAll());
-L0326 |   assert.ok(!afterDeniedPermissions.origins.some((pattern) => /localhost|<all_urls>/.test(pattern)));
-L0327 |   assert.equal(await target.locator("#name").inputValue(), "");
-L0328 |   await target.goto(origin + "/apply"); await preparePage();
-L0329 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled && !document.getElementById("fill").disabled);
-L0330 |   assert.equal(await panel.locator("#allowPageAccess").isVisible(), false);
-L0331 |   assert.equal(await target.locator("#name").inputValue(), "");
-L0332 |   console.log("PASS real main-frame access denial is classified without tokens or automatic grants, and returning to an allowed page recovers preview only");
-L0333 |   assert.deepEqual(errors, []);
-L0334 |   console.log("Extension end-to-end cases passed: 15");
-L0335 | } catch (error) {
-L0336 |   for (const page of context?.pages() || []) if (/\/src\/(?:sidepanel\/assistant|memory\/memory)\.html$/.test(page.url())) {
-L0337 |     const diagnostic = await page.evaluate(() => Object.fromEntries(["message", "connection", "summary", "resultSummary", "resultList", "backupSummary", "restoreDescription"].map((id) => [id, document.getElementById(id)?.textContent]))).catch(() => ({}));
-L0338 |     console.error("Extension UI diagnostic:", JSON.stringify(diagnostic));
-L0339 |   }
-L0340 |   throw error;
-L0341 | } finally {
-L0342 |   if (context) await context.close().catch((error) => console.error("Browser cleanup:", error.message));
-L0343 |   if (server.listening) { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
-L0344 |   // Resolve and verify the exact mkdtemp directory before recursive cleanup.
-L0345 |   if (temporary && path.dirname(path.resolve(temporary)) === path.resolve(tmpdir()) && path.basename(temporary).startsWith("application-assistant-test-")) {
-L0346 |     await rm(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
-L0347 |   }
-L0348 | }
-
-========================================================================
-FILE: application-tracker-extension/scripts/http-context-browser-tests.mjs
-SHA256: 9aaedabda030a8df2957a1b70fa2e423af5a3288e85da6713410829b8edebfa6
-L0001 | // Exercise the real MV3 isolated world on non-localhost HTTP, not a main-world
-L0002 | // mock. Synthetic routes never contact a recruitment site or read user data.
-L0003 | import assert from "node:assert/strict";
-L0004 | import { mkdtemp, cp, readFile, writeFile, rm } from "node:fs/promises";
-L0005 | import { createRequire } from "node:module";
-L0006 | import { homedir, tmpdir } from "node:os";
-L0007 | import path from "node:path";
-L0008 | 
-L0009 | const require = createRequire(import.meta.url);
-L0010 | let playwright;
-L0011 | try { playwright = require("playwright"); }
-L0012 | catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
-L0013 | const root = path.resolve(import.meta.dirname, "..");
-L0014 | const temporary = await mkdtemp(path.join(tmpdir(), "application-http-test-"));
-L0015 | const extensionPath = path.join(temporary, "extension");
-L0016 | const fixtures = [
-L0017 |   { url: "http://bank-fixture.test/apply", secure: false },
-L0018 |   { url: "http://127.0.0.1:8765/apply", secure: true },
-L0019 |   { url: "https://secure-fixture.test/apply", secure: true }
-L0020 | ];
-L0021 | const html = '<!doctype html><meta charset="utf-8"><title>HTTP fixture</title><form><label>姓名<input id="name"></label><label>开始时间<input id="start"></label><label>工作职责<textarea id="duties"></textarea></label><label>学历<select id="degree"><option value="">请选择</option><option>本科</option><option>硕士</option></select></label></form>';
-L0022 | const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-L0023 | let context;
-L0024 | let passed = 0;
-L0025 | try {
-L0026 |   await cp(path.join(root, "src"), path.join(extensionPath, "src"), { recursive: true });
-L0027 |   await cp(path.join(root, "vendor"), path.join(extensionPath, "vendor"), { recursive: true });
-L0028 |   const manifest = JSON.parse(await readFile(path.join(root, "manifest.json"), "utf8"));
-L0029 |   manifest.host_permissions = fixtures.map(({ url }) => new URL(url).origin + "/*");
-L0030 |   await writeFile(path.join(extensionPath, "manifest.json"), JSON.stringify(manifest));
-L0031 |   context = await playwright.chromium.launchPersistentContext(path.join(temporary, "profile"), {
-L0032 |     ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : { channel: process.platform === "win32" ? "chrome" : "chromium" }),
-L0033 |     headless: true, ignoreDefaultArgs: ["--disable-extensions"], args: ["--enable-unsafe-extension-debugging"]
-L0034 |   });
-L0035 |   const cdp = await context.browser().newBrowserCDPSession();
-L0036 |   const { id: extensionId } = await cdp.send("Extensions.loadUnpacked", { path: extensionPath });
-L0037 |   await cdp.detach();
-L0038 |   const controller = await context.newPage();
-L0039 |   await controller.goto(`chrome-extension://${extensionId}/src/records/records.html`);
-L0040 |   await controller.evaluate(async () => (await import(chrome.runtime.getURL("src/storage.js"))).replaceAllRecords([]));
-L0041 |   const worker = context.serviceWorkers().find((item) => item.url().startsWith("chrome-extension://")) || await context.waitForEvent("serviceworker");
-L0042 |   await context.route(/https?:\/\/(bank-fixture\.test|127\.0\.0\.1:8765|secure-fixture\.test)\//, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
-L0043 |   const getTabId = (url) => worker.evaluate(async (url) => (await chrome.tabs.query({})).find((tab) => tab.url === url).id, url);
-L0044 |   console.log(`Runtime: Chrome ${context.browser().version()}, real MV3 isolated worlds, disposable profile`);
-L0045 | 
-L0046 |   for (const fixture of fixtures) {
-L0047 |     const page = await context.newPage(); await page.goto(fixture.url);
-L0048 |     const tabId = await getTabId(fixture.url);
-L0049 |     const result = await controller.evaluate(async (tabId) => {
-L0050 |       const [{ result: capabilities }] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: () => ({ secure: isSecureContext, uuid: typeof crypto.randomUUID, randomValues: typeof crypto.getRandomValues }) });
-L0051 |       const { scanPage, fieldAction, checkTarget, pageChanges, inspectOptions } = await import(chrome.runtime.getURL("src/assistant/session.js"));
-L0052 |       const snapshot = await scanPage(tabId);
-L0053 |       const inspected = await inspectOptions(snapshot, snapshot.fields.find((item) => item.label === "学历"));
-L0054 |       const field = snapshot.fields.find((item) => item.label === "姓名");
-L0055 |       const filled = await fieldAction(snapshot, field, "fill", { operationId: crypto.randomUUID(), value: "Fixture Applicant" });
-L0056 |       const undone = await fieldAction(snapshot, field, "undo", { operationId: crypto.randomUUID(), value: filled.before, expected: filled.after });
-L0057 |       const changes = await pageChanges(snapshot);
-L0058 |       const next = await scanPage(tabId);
-L0059 |       let staleRejected = false; try { await checkTarget(snapshot); } catch { staleRejected = true; }
-L0060 |       return { capabilities, fields: snapshot.fields.length, fill: filled.status, undo: undone.status, changes, inspected: inspected.status, optionTexts: inspected.options.map((option) => option.text),
-L0061 |         token: snapshot.frames[0].token, scanId: snapshot.frames[0].scanId, nextToken: next.frames[0].token, nextScanId: next.frames[0].scanId, staleRejected, next };
-L0062 |     }, tabId);
-L0063 |     assert.equal(result.capabilities.secure, fixture.secure);
-L0064 |     assert.equal(result.capabilities.uuid, fixture.secure ? "function" : "undefined");
-L0065 |     assert.equal(result.capabilities.randomValues, "function");
-L0066 |     assert.equal(result.fields, 4); assert.equal(result.fill, "verified"); assert.equal(result.undo, "verified");
-L0067 |     assert.equal(result.inspected, "inspected"); assert.ok(result.optionTexts.includes("本科") && result.optionTexts.includes("硕士"));
-L0068 |     assert.equal(await page.locator("#degree").inputValue(), "");
-L0069 |     assert.equal(await page.locator("#name").inputValue(), "");
-L0070 |     assert.equal(result.changes.added, 0); assert.deepEqual(result.changes.changed, []);
-L0071 |     assert.equal(result.token, result.nextToken); assert.notEqual(result.scanId, result.nextScanId);
-L0072 |     assert.ok([result.token, result.scanId, result.nextScanId].every((id) => uuid.test(id))); assert.equal(result.staleRejected, true);
-L0073 |     await page.locator("#name").fill("Manual correction");
-L0074 |     const manual = await controller.evaluate(async (snapshot) => {
-L0075 |       const { fieldAction } = await import(chrome.runtime.getURL("src/assistant/session.js"));
-L0076 |       return fieldAction(snapshot, snapshot.fields.find((item) => item.label === "姓名"), "fill", { operationId: crypto.randomUUID(), value: "Another answer" });
-L0077 |     }, result.next);
-L0078 |     assert.equal(manual.code, "USER_EDITED"); assert.equal(await page.locator("#name").inputValue(), "Manual correction");
-L0079 |     passed++; console.log(`PASS ${fixture.url}: scan, UUID v4, fill/undo, changes, stale snapshot and manual-edit protection`);
-L0080 |     if (!fixture.secure) {
-L0081 |       await page.locator("#name").fill("");
-L0082 |       await worker.evaluate(async (tabId) => {
-L0083 |         const tab = await chrome.tabs.get(tabId);
-L0084 |         await chrome.storage.local.set({ "applicationTracker.profile": { fullNameZh: "Fixture Applicant" }, "applicationTracker.aiSettings": { enabled: false } });
-L0085 |         await chrome.storage.session.set({ [`applicationTracker.assistant.target.${tab.windowId}`]: tabId });
-L0086 |       }, tabId);
-L0087 |       const panel = await context.newPage();
-L0088 |       await panel.goto(`chrome-extension://${extensionId}/src/sidepanel/assistant.html`);
-L0089 |       await panel.locator("#prepare").click();
-L0090 |       await panel.waitForFunction(() => !document.getElementById("fill").hidden && !document.getElementById("fill").disabled);
-L0091 |       assert.equal(await panel.locator(".question").count(), 4);
-L0092 |       assert.equal(await panel.locator(".question").filter({ hasText: "姓名" }).locator("[data-answer]").inputValue(), "Fixture Applicant");
-L0093 |       assert.equal(await panel.locator("#allowPageAccess").isVisible(), false);
-L0094 |       assert.equal(await page.locator("#name").inputValue(), "");
-L0095 |       passed++; console.log("PASS real side panel prepares an HTTP preview without writing or asking for additional access");
-L0096 |       await panel.close();
-L0097 |     }
-L0098 |     await page.close();
-L0099 |   }
-L0100 | 
-L0101 |   for (const fault of ["init", "discover", "describe", "arbitrary-name"]) {
-L0102 |     const page = await context.newPage(); const url = `http://bank-fixture.test/${fault}?token=private-fixture-token`;
-L0103 |     await page.goto(url); const tabId = await getTabId(url);
-L0104 |     await controller.evaluate(async ({ tabId, fault }) => chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: (fault) => {
-L0105 |       const fail = () => { const error = new TypeError("private-field-value https://private.example/?token=private-fixture-token"); if (fault === "arbitrary-name") error.name = "private-fixture-token"; throw error; };
-L0106 |       if (fault === "init" || fault === "arbitrary-name") crypto.getRandomValues = fail;
-L0107 |       if (fault === "discover") document.querySelectorAll = fail;
-L0108 |       if (fault === "describe") Object.defineProperty(document.getElementById("name"), "value", { get: fail });
-L0109 |     }, args: [fault] }), { tabId, fault });
-L0110 |     const result = await controller.evaluate(async (tabId) => {
-L0111 |       const { pageBridge } = await import(chrome.runtime.getURL("src/assistant/pageBridge.js"));
-L0112 |       const { scanPage, checkTarget, pageChanges, fieldAction } = await import(chrome.runtime.getURL("src/assistant/session.js"));
-L0113 |       const [{ result: bridge, documentId }] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: pageBridge, args: [{ action: "scan" }] });
-L0114 |       let session; try { await scanPage(tabId); } catch (error) { session = { code: error.code, message: error.message }; }
-L0115 |       let initialization;
-L0116 |       if (bridge.stage === "init") {
-L0117 |         const snapshot = { tabId, url: (await chrome.tabs.get(tabId)).url, frames: [{ frameId: 0, documentId, token: "absent", scanId: "absent" }] };
-L0118 |         initialization = [];
-L0119 |         for (const action of ["ping", "changes", "fill", "undo", "inspect-options"]) {
-L0120 |           const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: pageBridge, args: [{ action }] });
-L0121 |           initialization.push({ action, code: result?.code, stage: result?.stage });
-L0122 |         }
-L0123 |         for (const action of ["ping", "changes", "fill"]) {
-L0124 |           try {
-L0125 |             if (action === "ping") await checkTarget(snapshot);
-L0126 |             else if (action === "changes") await pageChanges(snapshot);
-L0127 |             else await fieldAction(snapshot, { documentId }, "fill", { value: "must not be written" });
-L0128 |           } catch (error) { initialization.push({ client: action, code: error.code }); }
-L0129 |         }
-L0130 |       }
-L0131 |       return { bridge, session, ...(initialization ? { initialization } : {}) };
-L0132 |     }, tabId);

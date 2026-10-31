@@ -1,25 +1,31 @@
 # Application Tracker
 
-Chrome 求职投递记录与网申填写助手。2026-10-20 普通 HTTP 兼容修复后的当前源码，manifest/package 仍为 0.4.0。
+Chrome 求职投递记录与网申填写助手。当前为 2026-10-31 布局、字段/经历/记忆匹配和薪资口径修正源码；manifest/package 仍为 0.4.0。
 
-## 当前进度
+## 本次更新
 
-完成侧栏简化、AI 资料目录配对、逐题发送确认、填写后手动记录投递。本轮修复扫描性能、慢 CPU 日期、原生选项组题名、业务同意区分、链接清理、Excel 日期和最近岗位 SPA 路由；按用户选择放宽开放长文记忆配对与长文本草稿，记忆默认不选，发送资料前确认。统一填写确认、只填空字段、条款保护、人工编辑保护、失败撤销与不自动提交保留。
+- 侧栏整理为状态行、经历对应、看一眼、没资料和直接填；异常提示在选择框下方，320/420 像素宽度已验证。
+- 明确字段别名、稳定经历槽位、未知/冲突身份保护、手改答案保留，以及刷新后重新确认经历。
+- 姓名记忆按题目实际语言保存和复用；仅稳定且非敏感的个人短事实默认通用，旧记忆不批量清除。
+- 薪资标签与相邻公开单位共用校验，覆盖事实、记忆、跨岗位建议及 AI 入口。口径不明留空并说明，不换算币种/周期/金额单位，不以子串猜区间。
+- 保留统一预览后确认、只填空项、可信人工修改与撤销、条款和最终提交由用户操作。
 
-本轮修复普通 HTTP 页面的 UUID 初始化失败，并增加不包含页面内容的扫描阶段诊断。共 569 项适用检查通过：358 单元、129 浏览器、49 助手 UI、15 原有 MV3、7 截图浏览器、11 HTTP 上下文 MV3。普通 HTTP、localhost、HTTPS 的真实注入、侧栏预览、填写、撤销和旧快照/人工修改保护均有检查。本轮未重跑数据 UI、性能和六时区套件，先前结果保留为历史；真实 AI 服务和银行申请现场尚未验证。
+## 本机验证
 
-详见 [本轮实施记录](application-tracker-extension/docs/2026-10-20-http-uuid.md)、[访问恢复说明](application-tracker-extension/docs/2026-10-20-main-page-access.md)、[更新记录](application-tracker-extension/CHANGELOG.md)。历史计划及报告描述当时状态，当前源码与 SOURCE_MANIFEST.json 为准。资料 v2、整页理解和可选网页标记尚未实施。
+Windows Chrome 156.0.8078.74、隔离配置、虚构资料或清理页面：434 单元、137 浏览器、53 侧栏 UI、15 真实 MV3、11 HTTP MV3、7 截图检查通过；数据/备份 UI 通过（11 个命名 PASS，脚本汇总 12）；3 份清理页面的题目/分区/重复块/控件指标均 100%。
+首轮候选曾有一次姓名撤销核验失败，复跑和最终整套均通过，原因未确认；未放宽断言或生产等待。真实招聘账号、真实 AI 服务尚未现场验收。
 
-## 给普通 Claude Chat 看
+详见 [实施记录](application-tracker-extension/docs/2026-10-31-matching-and-panel.md)、[更新记录](application-tracker-extension/CHANGELOG.md)、[使用说明](application-tracker-extension/README.md)。历史设计和历史测试只代表当时状态，最新源码及 SOURCE_MANIFEST.json 对应本次公开快照。
 
-从 [审查入口](review/00_START_HERE.txt) 开始，按当前源码或 review/ 中带路径、行号与 SHA256 的 TXT 阅读。[审查提示词](review/PROMPT_FOR_CLAUDE.txt) 可复制到对话。TXT 均由本次公开文件重新生成，Excel 运行库保留原文件但不重复放入 TXT。
+## Claude 审查
 
-## 安装和开发
+从 [review/00_START_HERE.txt](review/00_START_HERE.txt) 和 [审查提示词](review/PROMPT_FOR_CLAUDE.txt) 开始。所有分块 TXT 从本次公开源码重新生成，保留路径、原始行号及原字节 SHA256；vendor 运行库保留原文件，不重复放入 TXT。
 
-Chrome 加载已解压扩展时选择 application-tracker-extension/，包含 vendor/xlsx.full.min.js。[使用说明](application-tracker-extension/README.md)。在该目录安装依赖后运行 npm test；浏览器检查需要 Playwright 与 Chrome。
+## 安装与开发
+
+Chrome 加载已解压扩展时选择 application-tracker-extension。更新后刷新扩展、重开侧栏，再点识别本页。npm test 可运行单元；浏览器测试需要 Playwright 和可用 Chrome/Chromium，必要时设置 BROWSER_EXECUTABLE。
+公开仓库不包含 3 份真实招聘 HTML 样本，所以 test:real-pages 以及 test:browser 中 job-info 的相关样本检查需要另行提供清理页面；缺少样本不代表源码回归。其余独立浏览器脚本保留。
 
 ## 上传范围
 
-公开源码、运行库、虚构测试和审查材料；排除真实凭据、浏览器存储、个人资料导出、依赖、历史 dist、备份、交付压缩包、日志、截图和招聘网页 HTML。源码默认 apiKey 为空，测试凭据均为虚构。三份 real-pages/*.html 未上传，test:real-pages 及 test:browser 中 job-info 的相关样本检查需要另行提供清理页面；脚本与预期保留，本地本轮已实际运行。
-
-SOURCE_MANIFEST.json 列出公开文件的原始字节 SHA256，Git 使用 .gitattributes 保留这些字节，可区分同为 0.4.0 的不同源码。
+公开源码、运行库、虚构测试和审查材料；排除个人资料、凭据、浏览器数据、work、交付目录、备份、日志、截图、依赖、旧 dist 和真实招聘 HTML。SOURCE_MANIFEST.json 记录公开文件原字节 SHA256（不自包含该清单），.gitattributes 保留 Windows 混合换行原字节。

@@ -10,8 +10,8 @@ export function groupOf(item, latestResult, facts = []) {
   if (answer && (item.status === "review" || ["placeholder", "none"].includes(item.labelSource)
     || validateValue(item, item.answer) || unknown)) return "attention";
   if (isFillable(item) && item.status === "ready") return "ready";
-  const kind = /^(education|experience)\./.exec(item.entityId || "")?.[1];
-  if (!answer && (item.constraints?.required || unknown && kind && facts.some(f => f.entityId?.startsWith(kind + ".")))) return "attention";
+  // Every unanswered question waits in one place ("没资料"), required ones
+  // first; "看一眼" holds only answers that need a glance before filling.
   return "optional";
 }
 
@@ -24,9 +24,10 @@ export function buildPanelView(plan = [], results = [], facts = []) {
     const name = item.section || "当前页面";
     sections.set(name, (sections.get(name) || 0) + 1);
   }
-  return { groups, counts: { fill: previewStats(plan).selected, attention: groups.attention.length,
-    skip: groups.web.length + groups.optional.length + (results.length ? 0 : groups.filled.length) },
-    readySections: [...sections].map(([name, count]) => ({ name, count })) };
+  groups.optional.sort((a, b) => Number(Boolean(b.constraints?.required)) - Number(Boolean(a.constraints?.required)));
+  return { groups, counts: { fill: previewStats(plan).selected, attention: groups.attention.length, missing: groups.optional.length,
+    skip: groups.web.length + (results.length ? 0 : groups.filled.length) },
+    readySections: [...sections].map(([name, count]) => ({ name, count })), readyLabels: groups.ready.map((item) => item.label) };
 }
 
 export function detectPageLanguage(snapshot = {}) {

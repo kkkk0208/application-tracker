@@ -1,27 +1,34 @@
 {
-  "date": "2026-10-20",
-  "sourceBaseline": "2026-10-20 ordinary HTTP scan compatibility fix, verified local runtime source",
-  "previousPublicCommit": "fc8530d17445833f0c9f22330ae5e291c168cc9d",
+  "date": "2026-10-31",
+  "sourceBaseline": "Verified 2026-10-31 matching, memory, salary and panel source",
+  "previousPublicCommit": "cf202c2883a1869b26725734cee333b65bd5cf23",
   "validation": {
-    "date": "2026-10-20",
-    "logic": 358,
-    "browser": 129,
-    "assistantUI": 49,
-    "extension": 15,
+    "date": "2026-10-31",
+    "unit": 434,
+    "browser": 137,
+    "assistantUI": 53,
+    "extensionMV3": 15,
+    "httpMV3": 11,
     "vision": 7,
-    "httpContextMV3": 11,
-    "applicableTotal": 569,
-    "historicalValidation": {
-      "date": "2026-10-14",
-      "regularTotal": 551,
-      "scanScaling": 2,
-      "slowCPUDate": 9,
-      "unitTimezones": 6,
-      "offlinePageSamples": 3
-    }
+    "dataUI": {
+      "passed": true,
+      "namedPassLines": 11,
+      "scriptSummary": 12
+    },
+    "sanitizedPages": {
+      "samples": 3,
+      "fourMeasures": "100%"
+    },
+    "liveRecruitingAccount": false,
+    "liveAIService": false,
+    "historicalCandidateUndoFailure": "Cause unconfirmed; retry and final whole MV3 suite passed; original logs retained locally"
   },
+  "sourceFiles": 153,
+  "reviewParts": 21,
   "omitted": [
-    "actual credentials and browser data",
+    "personal profiles and credentials",
+    "private collaboration/work records",
+    "browser data",
     "dependencies",
     "backups and delivery archives",
     "logs and screenshots",
@@ -35,13 +42,8 @@
     },
     {
       "file": ".gitignore",
-      "bytes": 139,
-      "sha256": "c864b1c34cfa47176eed9d0e3829387ccfae6775ce00d96c35373090a89c7748"
-    },
-    {
-      "file": "README.md",
-      "bytes": 2776,
-      "sha256": "3db89aacefcb855c15981ad7d4e13e8a1fa3e646f96090cfc5667085c5435aa6"
+      "bytes": 185,
+      "sha256": "63818305b2f01d0561599f610a11a27aa7508c6b1cfb4b6d82b4b68db018866f"
     },
     {
       "file": "application-tracker-extension/.gitignore",
@@ -50,18 +52,8 @@
     },
     {
       "file": "application-tracker-extension/CHANGELOG.md",
-      "bytes": 15400,
-      "sha256": "bb8c701004744a1bc6e030fdb72d4ab205a342f71b77d6cfa0331de8b6e41667"
-    },
-    {
-      "file": "application-tracker-extension/README.md",
-      "bytes": 17191,
-      "sha256": "bab0be6e8f01dc15c4a47030df0190e56839fe5c2c2264684f55a9216f2c01f0"
-    },
-    {
-      "file": "application-tracker-extension/RELEASE_CHECKLIST.md",
-      "bytes": 8399,
-      "sha256": "bd65626421e5e696fd03b82a101aac823c2db4e3951091dd6e2b7ba12ba49d68"
+      "bytes": 16863,
+      "sha256": "5eda57e639b13154ff2c90cd3189a8f4a3078578b32e6a8bec2fd3011df7b964"
     },
     {
       "file": "application-tracker-extension/docs/2026-09-28-execution.md",
@@ -99,9 +91,14 @@
       "sha256": "5038926768a2ebea5348ca4669fafc0c7d60cb243b301ee04f7e33c9e3fbb961"
     },
     {
+      "file": "application-tracker-extension/docs/2026-10-31-matching-and-panel.md",
+      "bytes": 12897,
+      "sha256": "02103c99bcc208b98b7a91d04c7c8b26baea569ca08e121e8abf1495397ddf5f"
+    },
+    {
       "file": "application-tracker-extension/docs/autofill-profile.md",
-      "bytes": 8687,
-      "sha256": "f3bc48fa63449c98c50b06582c4efb96b9a4bf0031f9d8e4f986ef58b9a99053"
+      "bytes": 10180,
+      "sha256": "27d91d6ffe8b90e4db10dc53575d3ae3ee0a6205e59ec0fe456bbdc9351a5fcf"
     },
     {
       "file": "application-tracker-extension/manifest.json",
@@ -119,9 +116,19 @@
       "sha256": "5b8659fcef7de154a5c5f1bdf85a430872569ee029d7ffd302e7ff4f431a5163"
     },
     {
+      "file": "application-tracker-extension/README.md",
+      "bytes": 18098,
+      "sha256": "b6b2b609659af4a44fd82963afdd2dd7b51c8311d1cee672b3fc6f6b9fbe731b"
+    },
+    {
+      "file": "application-tracker-extension/RELEASE_CHECKLIST.md",
+      "bytes": 8399,
+      "sha256": "bd65626421e5e696fd03b82a101aac823c2db4e3951091dd6e2b7ba12ba49d68"
+    },
+    {
       "file": "application-tracker-extension/scripts/browser-tests.mjs",
-      "bytes": 24836,
-      "sha256": "6f5ccf1204298e0c2e4cbcadbcffad0460d031c931a5f2f95b0f5fb5b88e3aa6"
+      "bytes": 25961,
+      "sha256": "311ae3b5ccba6b984a80314e6bea6c051a68b68123eeaf20afc26820dc8aa4b2"
     },
     {
       "file": "application-tracker-extension/scripts/choice-browser-tests.mjs",
@@ -170,8 +177,8 @@
     },
     {
       "file": "application-tracker-extension/scripts/scan-context-browser-tests.mjs",
-      "bytes": 10530,
-      "sha256": "e47d8bd611f4cba84afc95caef8a1226f5141bd1f74a523dce167d3c9e21f972"
+      "bytes": 15567,
+      "sha256": "d92343e38f93c22fa1a46d80de91e9abaea4861bfad3600d12a366c08074af0b"
     },
     {
       "file": "application-tracker-extension/scripts/scan-performance-check.mjs",
@@ -190,8 +197,8 @@
     },
     {
       "file": "application-tracker-extension/scripts/ui-tests.mjs",
-      "bytes": 80974,
-      "sha256": "f9a31efa5a79bb17ed81ab2bdf47678ab5a4d8ab6a439d871dcdf8f8a5a44bba"
+      "bytes": 89359,
+      "sha256": "c52edcd0c1f71820fb3eb1a48f71fe58d55601d364303ef66153997f3a696a91"
     },
     {
       "file": "application-tracker-extension/scripts/vision-browser-tests.mjs",
@@ -240,8 +247,8 @@
     },
     {
       "file": "application-tracker-extension/src/assistant/aiPairing.js",
-      "bytes": 15537,
-      "sha256": "fa5eaace7d78d889ca09fb586794d846fa12b9f78db921230c3f3a69c41bc3cd"
+      "bytes": 16342,
+      "sha256": "d82848d8de532d2093c2ec046346696eb69855cc48412b9d65028c37eb416cdf"
     },
     {
       "file": "application-tracker-extension/src/assistant/background.js",
@@ -249,9 +256,24 @@
       "sha256": "656451807adf8e9e070b988af483cb1d43a2b1bd23dfb5e8ef83a6d3ee458469"
     },
     {
+      "file": "application-tracker-extension/src/assistant/bindingState.js",
+      "bytes": 5580,
+      "sha256": "bffe453156991dda57672b2b66101e60339b34a9d1436ee0496fadbbe3092c96"
+    },
+    {
       "file": "application-tracker-extension/src/assistant/dateValue.js",
       "bytes": 3462,
       "sha256": "f8fcea8acf0b3b079acb1ac557e1b1bd4facc73eaeb867c8c37e3d00b8522e64"
+    },
+    {
+      "file": "application-tracker-extension/src/assistant/memoryScope.js",
+      "bytes": 3212,
+      "sha256": "eb45bebddabe87fe36be975784c262897067a2b099a4b8e9782b37232d4ac8cd"
+    },
+    {
+      "file": "application-tracker-extension/src/assistant/names.js",
+      "bytes": 1045,
+      "sha256": "4ea064954c61658be148a783e00f850d144459965d2439d24e405559fc22150e"
     },
     {
       "file": "application-tracker-extension/src/assistant/openText.js",
@@ -260,23 +282,23 @@
     },
     {
       "file": "application-tracker-extension/src/assistant/optionMatch.js",
-      "bytes": 3622,
-      "sha256": "89f13b689596c2fd08b6bc69ea30b4076c984a39fb2e66082ba02df908940a76"
+      "bytes": 4045,
+      "sha256": "b93308e2908a43475a08ee993cb8443a28a48aae055881a08d744e5450a924a5"
     },
     {
       "file": "application-tracker-extension/src/assistant/pageBridge.js",
-      "bytes": 89700,
-      "sha256": "cab628058347111974ab4fc12103b3ae56cb74fea4e177c9f9c95a99c19b2b38"
+      "bytes": 92460,
+      "sha256": "c4e1319023fd66f10ab0eafcc171d34f0dae3b275974e259d4c9560538e04f8b"
     },
     {
       "file": "application-tracker-extension/src/assistant/panelView.js",
-      "bytes": 2059,
-      "sha256": "f37ffb836a6a4e6eaf0b0784d2c0b461404aa0e67cf6696060c65b1f353f250a"
+      "bytes": 2180,
+      "sha256": "a21e6f73a696431a79467495adbd95502cf6ed5a04a0455c94dcca8370c3d4b3"
     },
     {
       "file": "application-tracker-extension/src/assistant/planner.js",
-      "bytes": 18827,
-      "sha256": "14d48349db51fdd469d63cf7103c965b9a199580452199bcb1d9ee1f9dfad0fe"
+      "bytes": 44450,
+      "sha256": "2d81c9f524bd6ae8d7cdada2fe0f5288710f14e67b2508984a0d6d26947d8499"
     },
     {
       "file": "application-tracker-extension/src/assistant/preview.js",
@@ -292,6 +314,11 @@
       "file": "application-tracker-extension/src/assistant/recordDraft.js",
       "bytes": 1376,
       "sha256": "fc8ebe94b0745cc25073a4332621d5d7816d4b697837656dd8a0fedcacd974d7"
+    },
+    {
+      "file": "application-tracker-extension/src/assistant/salaryMatch.js",
+      "bytes": 12978,
+      "sha256": "56e747402972c19487310ec42be9b42c959fdb12e2aa1469b2980abfaeedaf1a"
     },
     {
       "file": "application-tracker-extension/src/assistant/session.js",
@@ -465,18 +492,18 @@
     },
     {
       "file": "application-tracker-extension/src/sidepanel/assistant.css",
-      "bytes": 5600,
-      "sha256": "578fb8a532b2f7fbc2479956ab26860534a50e14c1fc962e27b2c7fd7ef959cd"
+      "bytes": 7480,
+      "sha256": "4754216349ffecd385769a43c81bfd02ed3c69ca5bccaa9e27a3e95dfacaa78d"
     },
     {
       "file": "application-tracker-extension/src/sidepanel/assistant.html",
-      "bytes": 2907,
-      "sha256": "d59fb8f18da45c1288ec717361f017afc5058ab76f8fa45d8cae134bcd5c9a6d"
+      "bytes": 2976,
+      "sha256": "c5e1c1c56f1a782cc93fb7c58fb554a3b61d8f1c9c05c3e89e20c9f4a018b6da"
     },
     {
       "file": "application-tracker-extension/src/sidepanel/assistant.js",
-      "bytes": 56732,
-      "sha256": "094f486b975ef9bba39dda42ee5597921777fbc5546c1e4a412d47a422794015"
+      "bytes": 61883,
+      "sha256": "ccfc6c82b735bb778eb3c168f14bf42da7aa4469f894ba322acf3b03a6bf11f3"
     },
     {
       "file": "application-tracker-extension/src/sidepanel/recordCard.js",
@@ -525,8 +552,8 @@
     },
     {
       "file": "application-tracker-extension/test/aiPairing.test.js",
-      "bytes": 30881,
-      "sha256": "29d2c48c8b3f4137d992d8938a7794eb8d0610e7e394230c36467f851357eb82"
+      "bytes": 33454,
+      "sha256": "0206416cc1dab9d53b1cde537f3da9a009a2194ad8f91d580a0330565b3086f1"
     },
     {
       "file": "application-tracker-extension/test/aiProfileMemory.test.js",
@@ -557,6 +584,11 @@
       "file": "application-tracker-extension/test/backup.test.js",
       "bytes": 5753,
       "sha256": "7f42e1017009f0eb08bb7aec3de279e3a9d3dc20a11b369dcf0e12ec18bcfecd"
+    },
+    {
+      "file": "application-tracker-extension/test/bindingState.test.js",
+      "bytes": 6816,
+      "sha256": "32109bfc5fe09fba83e8af9ad0d10f16c3e17fcf02024be916e6151193c04a17"
     },
     {
       "file": "application-tracker-extension/test/board.test.js",
@@ -599,11 +631,6 @@
       "sha256": "4ef082bf7a57649058fc480d6f65b512071391c29884c079d2e0ab2ce01ef62c"
     },
     {
-      "file": "application-tracker-extension/test/fixtures/components/README.md",
-      "bytes": 803,
-      "sha256": "7032ca9a388671fb2bbcfaffeccc9070c41db9d397b1832382a50d68c55aacea"
-    },
-    {
       "file": "application-tracker-extension/test/fixtures/components/antd-fixture.js",
       "bytes": 3182,
       "sha256": "a5d958fed9b8f9f042b5d856052dc2159891965f292a2b5cb40c3cbbeb3ad041"
@@ -634,6 +661,11 @@
       "sha256": "abd5b9ae4774fd2caebc0e823569099fc32bf6d7b49e144b6d2dd1878dbecedd"
     },
     {
+      "file": "application-tracker-extension/test/fixtures/components/README.md",
+      "bytes": 803,
+      "sha256": "7032ca9a388671fb2bbcfaffeccc9070c41db9d397b1832382a50d68c55aacea"
+    },
+    {
       "file": "application-tracker-extension/test/fixtures/optionMatchCases.js",
       "bytes": 5952,
       "sha256": "0a7b4f76f8958766f204a9407ffd0d0bc047692b379b448aeb7850c94f183999"
@@ -659,6 +691,21 @@
       "sha256": "8174589e5743330e6df788986110b3a4e1a807539284b507b65f091f1596e356"
     },
     {
+      "file": "application-tracker-extension/test/matching.test.js",
+      "bytes": 19834,
+      "sha256": "64dbdc5935c1f70f94cf5ebb51c34cfeafe0380d2e439c7448ba84fdfae923c2"
+    },
+    {
+      "file": "application-tracker-extension/test/memoryLanguage.test.js",
+      "bytes": 5029,
+      "sha256": "a9ea61a5b3677b35319705e0f3d4de72c6e2b676ea2295760e212db38c1e9112"
+    },
+    {
+      "file": "application-tracker-extension/test/memoryScope.test.js",
+      "bytes": 6099,
+      "sha256": "da953f5146551e58497797514d965f437fa51cda9d22bdc3e704c47cb9e66bbc"
+    },
+    {
       "file": "application-tracker-extension/test/model.test.js",
       "bytes": 4274,
       "sha256": "98a17883d5ba4132ed214a7ea85f501df78b229d0aa5cae95123e619ee32171e"
@@ -675,8 +722,8 @@
     },
     {
       "file": "application-tracker-extension/test/panelView.test.js",
-      "bytes": 3335,
-      "sha256": "ca3af3675ebe7137a113d26376c2d9797c7d4f8c9b20ae7bcbc4ddafd11599a2"
+      "bytes": 3789,
+      "sha256": "19762b2bf297a02fe7fd231edd218c0a85cb641127bfa9dc618f97a7a1438409"
     },
     {
       "file": "application-tracker-extension/test/presentation.test.js",
@@ -722,6 +769,16 @@
       "file": "application-tracker-extension/test/reviewFixes.test.js",
       "bytes": 4790,
       "sha256": "ea6329603f4254b25a9665985914dc067d95aa2bf5977f07edca5f266446f39e"
+    },
+    {
+      "file": "application-tracker-extension/test/salaryMatch.test.js",
+      "bytes": 13265,
+      "sha256": "98cfd819219190b4f79d9eb26ba349e248acb961aae08a9775b174983ccd71f8"
+    },
+    {
+      "file": "application-tracker-extension/test/salaryPairing.test.js",
+      "bytes": 8522,
+      "sha256": "92c50762d908ec2ac58df5a789be72d20f1094fc9724c35b0661b1f611a3868f"
     },
     {
       "file": "application-tracker-extension/test/session.test.js",
@@ -780,98 +837,128 @@
     },
     {
       "file": "docs/PROJECT_MEMORY.md",
-      "bytes": 17876,
-      "sha256": "8438aa875e82042591ff4877365c8969a0ae1170230796fbfe89536ea2d51a28"
+      "bytes": 1974,
+      "sha256": "f7e5732baad12b4a3c630a88fd90447c9c4917f82130ad2ccbe26effdeade36d"
+    },
+    {
+      "file": "README.md",
+      "bytes": 2947,
+      "sha256": "22169f4afbe0dc42acc5336324df3e1fa0308b859ad4da1648dab9c322d52555"
     },
     {
       "file": "review/00_START_HERE.txt",
-      "bytes": 1765,
-      "sha256": "a9dda8cbb064f17ff0d8f17ac47a4592176b044bee3827e393ebd6d3b03b85ac"
+      "bytes": 1873,
+      "sha256": "887848c1b99641ae80c203e71641b3d871499eef696521b21f6540bc2bd1aeb4"
     },
     {
       "file": "review/01_PAGE_BRIDGE_1.txt",
-      "bytes": 99198,
-      "sha256": "3534e3eff9d287e55f85f1c2088562925ec50f80d9fd3b6bc9e0bc77ae9572ce"
+      "bytes": 99957,
+      "sha256": "7370b441c1ae1ff5c6ce0084993c5fe63f331a7426c3ad8b6e9a29ae0adda319"
     },
     {
-      "file": "review/02_ASSISTANT_FLOW_1.txt",
-      "bytes": 127377,
-      "sha256": "87fa7f03c1fab1666b500a44f82218d136e65eec7ff6fb100d17fd4861921401"
+      "file": "review/02_PAGE_BRIDGE_2.txt",
+      "bytes": 2405,
+      "sha256": "393ae927f5cadee0bb3b322fa8c80827ee4935370924690a33109e6fd0141946"
     },
     {
-      "file": "review/03_ASSISTANT_FLOW_2.txt",
-      "bytes": 30072,
-      "sha256": "e76c3bd3e55c4e121694e3c1b5d2047638ed6462f6d74642840421c6a27648db"
+      "file": "review/03_ASSISTANT_FLOW_1.txt",
+      "bytes": 99950,
+      "sha256": "7e923f90cff110d40ac8d25aa2543cb378a4528703fb27fff51cd85875942a6d"
     },
     {
-      "file": "review/04_PROFILE_AI_VISION_1.txt",
-      "bytes": 124918,
-      "sha256": "7d6cfef096d97d4e5be20d79729c2b4f1f9b7cdfbada3534d68c001e839a51d8"
+      "file": "review/04_ASSISTANT_FLOW_2.txt",
+      "bytes": 99979,
+      "sha256": "4a3fb93433a09a44125f5acaf6acc2f29f96f55c18a4bfc8e70e1d53d33e2fa2"
     },
     {
-      "file": "review/05_PROFILE_AI_VISION_2.txt",
-      "bytes": 17173,
-      "sha256": "f400e80bf5703e817aceaf60518a0436843e97840d4a36f7871bf4e6ef1f5fd7"
+      "file": "review/05_ASSISTANT_FLOW_3.txt",
+      "bytes": 21466,
+      "sha256": "eeb4f49a88f1fa63490905ac301635161144c38d860c755a27d8fca4284dbd8a"
     },
     {
-      "file": "review/06_RECORDS_STORAGE_UI_1.txt",
-      "bytes": 124132,
-      "sha256": "c43f019bce90e65f496a81b4dea1db066439fe3ef6b90f62b69c85922da31f0a"
+      "file": "review/06_PROFILE_AI_VISION_1.txt",
+      "bytes": 99956,
+      "sha256": "02c9b57ad5566f839f0ef53a12f81ec5a5cfd4a9f755606a25b47410aa7ad5e7"
     },
     {
-      "file": "review/07_RECORDS_STORAGE_UI_2.txt",
-      "bytes": 52253,
-      "sha256": "32edf8b3d5a55c7690dee1c270c93e06911ebb6ea8ee841a1d24aad017e63b76"
+      "file": "review/07_PROFILE_AI_VISION_2.txt",
+      "bytes": 42131,
+      "sha256": "a270738a06312dc65059028f3a7bca11aa62b07c09fa88dbcd9be7c159f91246"
     },
     {
-      "file": "review/08_UNIT_TESTS_1.txt",
-      "bytes": 124252,
-      "sha256": "e5576f8c48db10218f302a141a0a6321c9c416c9c7e5fd1222c8a63fbf57fcd2"
+      "file": "review/08_RECORDS_STORAGE_UI_1.txt",
+      "bytes": 99975,
+      "sha256": "683301b7c8aaba48ba737af8f0be4acc84be0329c010e7cd294037a20e1d1188"
     },
     {
-      "file": "review/09_UNIT_TESTS_2.txt",
-      "bytes": 123867,
-      "sha256": "9ec3b362fe3602821501108d88536c94d83a326c18cd16d3f9816a9013c7c947"
+      "file": "review/09_RECORDS_STORAGE_UI_2.txt",
+      "bytes": 76405,
+      "sha256": "9b253a25242f96d3be72170fe31fc789ed9884d93831d3faec058e1f928dc86a"
     },
     {
-      "file": "review/10_UNIT_TESTS_3.txt",
-      "bytes": 25937,
-      "sha256": "91c589e86c8de39886a3a4f6ffdbf0555de64c1123851f90fe6e2d3834dd46ff"
+      "file": "review/10_UNIT_TESTS_1.txt",
+      "bytes": 99966,
+      "sha256": "0c87951091f6ef867cb6395d1f5752b54ea5ebfc571712710d327f7e83283d6b"
     },
     {
-      "file": "review/11_BROWSER_TESTS_FIXTURES_1.txt",
-      "bytes": 121940,
-      "sha256": "4856df06ccbbcfd2a804be30707f8a65dcffa085b3034c19137332eaaef1ca89"
+      "file": "review/11_UNIT_TESTS_2.txt",
+      "bytes": 99923,
+      "sha256": "f1fbc731841b15c43375ab19813e0a6bc3d25e6976d2418cf437e9d549966b2d"
     },
     {
-      "file": "review/12_BROWSER_TESTS_FIXTURES_2.txt",
-      "bytes": 122681,
-      "sha256": "c8fd9cb0d56ac7971894dda4ff3f2ec560b06fce814017e52fafd850ea10c629"
+      "file": "review/12_UNIT_TESTS_3.txt",
+      "bytes": 99993,
+      "sha256": "e093f264cba7a3a383caa8c7be28f65b48209c9aa1f0958a7724f925502b533f"
     },
     {
-      "file": "review/13_BROWSER_TESTS_FIXTURES_3.txt",
-      "bytes": 100585,
-      "sha256": "9c1c43c2c904bfbe2067bd9ada380b5c8621a4f597b4bcf238c88d10f7ea8fc3"
+      "file": "review/13_UNIT_TESTS_4.txt",
+      "bytes": 45272,
+      "sha256": "e461629db9c1b5df83032e6ee7f009bfdeae00b625fbd47785dea54522cdd9c2"
     },
     {
-      "file": "review/14_PROJECT_DOCUMENTS_1.txt",
-      "bytes": 182984,
-      "sha256": "c43e85beeef63c4dd780021fa07566373efdebb4344d6b341b57cadb0eb177b7"
+      "file": "review/14_BROWSER_TESTS_FIXTURES_1.txt",
+      "bytes": 99862,
+      "sha256": "118b321f6a5b9c2738cd2c9a2afdde5fdfcda8273c4ebc3f07dc7f904715107a"
     },
     {
-      "file": "review/15_PROJECT_DOCUMENTS_2.txt",
-      "bytes": 129399,
-      "sha256": "8cd93bcbf286f77ee1cc7f79e52fe7d0265a12065730825ca64078744aefc8bd"
+      "file": "review/15_BROWSER_TESTS_FIXTURES_2.txt",
+      "bytes": 99928,
+      "sha256": "50cd73c7d02064264da406cca58aa4d2a56788cd2c4a1a49000a06b77346a87d"
     },
     {
-      "file": "review/16_PROJECT_DOCUMENTS_3.txt",
-      "bytes": 75205,
-      "sha256": "c321d2538629b48685d8bbaadc9758bf406f1b3619861673c482b338e3ceccd5"
+      "file": "review/16_BROWSER_TESTS_FIXTURES_3.txt",
+      "bytes": 99934,
+      "sha256": "d0f09997362d369105b06c0b5f48f03c9b32be0799e77000effb7304b15d8daa"
+    },
+    {
+      "file": "review/17_BROWSER_TESTS_FIXTURES_4.txt",
+      "bytes": 61558,
+      "sha256": "7e429f69e2e4fff67580fdef8ea691ca58625b0758e07ebc4d1e9664ff366b35"
+    },
+    {
+      "file": "review/18_PROJECT_DOCUMENTS_1.txt",
+      "bytes": 99904,
+      "sha256": "5b5d1e39130f43eaf7e6b4c563d34b494d88562cddcdc64ab684af039c5553c1"
+    },
+    {
+      "file": "review/19_PROJECT_DOCUMENTS_2.txt",
+      "bytes": 99974,
+      "sha256": "5518c0773c0eabebdce6f46939c50fb6458f26b11f5a07d5d0a7ccc7fb0ee26f"
+    },
+    {
+      "file": "review/20_PROJECT_DOCUMENTS_3.txt",
+      "bytes": 99967,
+      "sha256": "d825d1f267930105e70576521b1362b3c5b9f24a44fb21ba168419894e0dcfe7"
+    },
+    {
+      "file": "review/21_PROJECT_DOCUMENTS_4.txt",
+      "bytes": 89674,
+      "sha256": "a30fcf77edf0d8622d69b5fb42b6702c6009d0533ba97a4243a264a0d82b9351"
     },
     {
       "file": "review/PROMPT_FOR_CLAUDE.txt",
-      "bytes": 1264,
-      "sha256": "63ed6c57dac89aea15d89aef05e27fd150c79b76cde0e64ab05cd0c769fe9a2e"
+      "bytes": 1425,
+      "sha256": "6213c82f2d64cdbdf0caaba05469ed364cb8d19319a48b57bc67ddcb8a585934"
     }
   ]
 }

@@ -2,7 +2,7 @@
 export function optionMatch(options, value, { location = false } = {}) {
   const text = (option) => typeof option === "string" ? option : option?.text ?? option?.label ?? option?.value ?? "";
   const normalize = (input) => {
-    let result = typeof input === "string" ? input.normalize("NFKC").toLowerCase().replace(/\s+/g, "") : "";
+    let result = typeof input === "string" ? input.normalize("NFKC").toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, "") : "";
     if (location) result = result.replace(/(?:(?:壮族|回族|维吾尔)?自治区|特别行政区|省|市|区|县)$/, "");
     return result;
   };
@@ -15,8 +15,8 @@ export function optionMatch(options, value, { location = false } = {}) {
   matches = available.filter((option) => normalize(text(option)) === expected);
   if (matches.length) return unique(matches);
   const educationLevels = [
-    ["本科", "大学本科", "学士", "Bachelor", "Undergraduate"],
-    ["硕士", "硕士研究生", "研究生", "Master", "Postgraduate"],
+    ["本科", "大学本科", "学士", "Bachelor", "Undergraduate", "Bachelor's", "Bachelors", "Bachelor's Degree", "Bachelor Degree", "Undergraduate Degree"],
+    ["硕士", "硕士研究生", "研究生", "Master", "Postgraduate", "Master's", "Masters", "Master's Degree", "Master Degree", "Postgraduate Degree"],
     ["博士", "博士研究生", "PhD", "Doctor"], ["大专", "专科", "Associate"]
   ].map((group) => group.map(normalize));
   const groups = [
@@ -47,9 +47,10 @@ export function optionMatch(options, value, { location = false } = {}) {
   // erase negation. Single letters and single Chinese characters are too weak.
   if (expected.length < 2 || related.length) return null;
   const negative = (input) => /不|无|否|未|没有|非/.test(input) || /\b(?:not|no|without|never)\b/i.test(input);
+  const numericRange = (input) => /\d[\d.,]*(?:万|千|元|人民币|港币|港元|美元|[kw$¥￥€£])*(?:-|~|～|至|到|–|—|to)\d/i.test(normalize(input));
   matches = available.filter((option) => {
     const candidate = normalize(text(option));
-    return candidate.length >= 2 && negative(value) === negative(text(option))
+    return candidate.length >= 2 && negative(value) === negative(text(option)) && !(/\d/.test(expected) && numericRange(text(option)))
       && (candidate.includes(expected) || expected.includes(candidate));
   });
   return unique(matches);

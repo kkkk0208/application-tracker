@@ -1,0 +1,37 @@
+
+========================================================================
+FILE: application-tracker-extension/src/assistant/pageBridge.js (continued)
+SHA256: c4e1319023fd66f10ab0eafcc171d34f0dae3b275974e259d4c9560538e04f8b
+L1255 |       result = { ...fail(error.message, error.code === "USER_EDITED" ? "skipped" : "failed", error.code, !!error.retryable), ...(entry ? { before, after: descriptor(entry).value, rebound: !!entry.rebound } : {}) };
+L1256 |     } finally {
+L1257 |       beforeCleanupAfter = result?.after;
+L1258 |       if (scope) { await restoreMenu(entry, scope); scope.release(); }
+L1259 |       state.busy = false;
+L1260 |     }
+L1261 |     if (scope && entry && result) {
+L1262 |       try {
+L1263 |         const after = read(entry);
+L1264 |         if (scope.userEdited) result = { ...fail("关闭控件期间检测到手动修改，已保留网页内容", "skipped", "USER_EDITED"), before, after };
+L1265 |         else if (result.status === "verified") {
+L1266 |           resolve(true, after);
+L1267 |           if (after !== beforeCleanupAfter) result = { ...fail("关闭控件后网页值发生变化，请核对", "failed", "VALUE_NOT_RETAINED"), before, after, undoable: false };
+L1268 |         }
+L1269 |       } catch (error) { result = { ...fail(error.message, "failed", error.code || "FIELD_CHANGED"), before, after: result.after, undoable: false }; }
+L1270 |     }
+L1271 |     if (result?.status === "failed") {
+L1272 |       result.undoable = false;
+L1273 |       if (request.action === "fill" && entry && scope?.wroteValue && !scope.userEdited && !["USER_EDITED", "VALUE_CHANGED", "FIELD_CHANGED", "TARGET_CHANGED"].includes(result.code)) {
+L1274 |         try {
+L1275 |           const after = read(entry);
+L1276 |           resolve(true, after);
+L1277 |           result.after = after;
+L1278 |           result.undoable = typeof before === "string" && before !== after && after === beforeCleanupAfter && (result.code !== "VALUE_NOT_RETAINED" || after === scope.expected);
+L1279 |         } catch { /* A stale target cannot safely be claimed for undo. */ }
+L1280 |       }
+L1281 |     }
+L1282 |     state.operations.set(request.operationId, result);
+L1283 |     if (state.operations.size > 500) state.operations.delete(state.operations.keys().next().value);
+L1284 |     return result;
+L1285 |   }
+L1286 |   throw new Error("不支持的申请助手操作");
+L1287 | }

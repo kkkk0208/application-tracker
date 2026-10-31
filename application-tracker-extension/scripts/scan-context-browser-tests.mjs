@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { pageFacts, preparePlan } from "../src/assistant/planner.js";
 
 const source = process.env.BRIDGE_SOURCE || path.resolve(import.meta.dirname, "../src/assistant/pageBridge.js");
 const { pageBridge } = await import(pathToFileURL(path.resolve(source)).href);
@@ -126,6 +127,63 @@ try {
     assert.deepEqual(result.field.options.map((option) => option.text), ["本科", "硕士"]);
     assert.equal(await page.locator("#permanent").isVisible(), true);
     assert.equal(await page.locator("#degrees").isVisible(), false);
+  });
+  await check("N", "a long open question beside a textarea is its label, not the section title", async () => {
+    const question = "请结合你过往的实习或校园经历，具体谈谈你为什么选择加入示例银行，以及你认为自己能为管理培训生岗位带来什么独特价值？（500字以内）";
+    const snapshot = await fixture(`<div><div class="module-title">附加问题</div><div class="q"><p>${question}</p><textarea></textarea></div></div>`);
+    assert.equal(snapshot.fields[0].label, question);
+    assert.equal(snapshot.fields[0].labelSource, "nearby");
+  });
+  await check("S", "salary units stay attached to the current control without reading entered values", async () => {
+    const snapshot = await fixture('<div class="ant-form-item"><label>期望薪资</label><div class="ant-input-group"><input id="salary" value="PRIVATE_AMOUNT_7731"><span class="ant-input-group-addon">税前 万元/年</span></div></div><label>现居城市<input id="city"><span>HKD per month</span></label>');
+    const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+    const city = snapshot.fields.find((field) => field.identity.id === "city");
+    assert.match(salary.constraints.salaryUnit, /税前/);
+    assert.match(salary.constraints.salaryUnit, /万元\/年/);
+    assert.equal(salary.constraints.salaryUnit.includes("PRIVATE_AMOUNT_7731"), false);
+    assert.equal(salary.constraints.salaryUnit.includes("HKD"), false);
+    assert.equal(city.constraints.salaryUnit, undefined);
+  });
+  await check("S", "salary qualifiers in a placeholder or plain adjacent span remain public question context", async () => {
+    for (const html of [
+      '<label>期望薪资<input id="salary" placeholder="单位：万元/年"></label>',
+      '<label>Expected salary<input id="salary"><span>HKD per month</span></label>',
+      '<div class="el-form-item"><label>期望薪资</label><div><input id="salary"><span class="el-input-group__append">到手 元/天</span></div></div>'
+    ]) {
+      const snapshot = await fixture(html);
+      const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+      assert.ok(salary.constraints.salaryUnit, html);
+      assert.match(salary.constraints.salaryUnit, /万元\/年|HKD|到手/);
+    }
+  });
+  await check("S", "a changed salary unit invalidates an old confirmation before writing", async () => {
+    const snapshot = await fixture('<div class="ant-form-item"><label for="salary">期望薪资</label><div class="ant-input-group"><input id="salary" type="number"><span class="ant-input-group-addon" id="unit">万元/年</span></div></div>');
+    const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+    assert.equal(salary.label, "期望薪资");
+    await page.locator("#unit").evaluate((node) => { node.textContent = "HKD per month"; });
+    const result = await page.evaluate(pageBridge, { action: "fill", token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url, fieldId: salary.fieldId, operationId: "stale-salary-unit", value: "30" });
+    assert.notEqual(result.status, "verified");
+    assert.equal(await page.locator("#salary").inputValue(), "");
+  });
+  await check("S", "a confirmed matching salary unit produces and verifies the numeric amount only", async () => {
+    const snapshot = await fixture('<div class="ant-form-item"><label for="salary">期望薪资</label><div class="ant-input-group"><input id="salary" type="number"><span class="ant-input-group-addon">税前 万元/年</span></div></div>');
+    const facts = pageFacts({ commonAnswers: { expectedSalary: { zh: "税前年薪 30 万元" } } }, "zh");
+    const [item] = preparePlan(snapshot, facts, [], "zh");
+    assert.equal(item.answer, "30");
+    assert.equal(item.status, "review");
+    assert.equal(await page.locator("#salary").inputValue(), "", "preparation must not write");
+    const result = await page.evaluate(pageBridge, { action: "fill", token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url, fieldId: item.fieldId, operationId: "confirmed-salary-unit", value: item.answer });
+    assert.equal(result.status, "verified");
+    assert.equal(await page.locator("#salary").inputValue(), "30");
+  });
+  await check("S", "an external annual unit blocks a monthly salary before a fill can be offered", async () => {
+    const snapshot = await fixture('<div class="ant-form-item"><label for="salary">期望薪资</label><div class="ant-input-group"><input id="salary" type="number"><span class="ant-input-group-addon">税前 万元/年</span></div></div>');
+    const facts = pageFacts({ commonAnswers: { expectedSalary: { zh: "税前月薪 20000 元" } } }, "zh");
+    const [item] = preparePlan(snapshot, facts, [], "zh");
+    assert.equal(item.answer, "");
+    assert.equal(item.selected, false);
+    assert.match(item.reason, /月薪|年薪|周期/);
+    assert.equal(await page.locator("#salary").inputValue(), "");
   });
 } finally {
   await browser.close();

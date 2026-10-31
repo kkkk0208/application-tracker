@@ -1,6 +1,8 @@
 import { getProfile, getAiSettings } from "../storage.js";
 import { PROFILE_STORAGE_KEY, AI_SETTINGS_STORAGE_KEY, STORAGE_KEY } from "../constants.js";
-import { factsFromProfile, preparePlan, validateValue, versionOf, scopeFor } from "../assistant/planner.js";
+import { pageFacts, preparePlan, validateValue, versionOf, scopeFor, entityKind } from "../assistant/planner.js";
+import { generalMemoryByDefault, learningLanguage, learningQuestion } from "../assistant/memoryScope.js";
+import { freezeEditedBindings, changeBinding, mergeBindingPlan, duplicateBindingKeys, refreshBindings } from "../assistant/bindingState.js";
 import { buildDraftBatch, requestDraft, canDraftQuestion } from "../assistant/ai.js";
 import { buildCatalog, pairingCandidates, requestPairing, acceptPairs } from "../assistant/aiPairing.js";
 import { scanPage, checkTarget, fieldAction, pageChanges, inspectOptions } from "../assistant/session.js";
@@ -15,7 +17,7 @@ import { createRecordCard } from "./recordCard.js";
 const $ = (id) => document.getElementById(id);
 const escape = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const labels = { ready: "已有明确答案", review: "请核对", missing: "缺资料", filled: "网页已有", unsupported: "在网页里处理" };
-const panelGroups = ["attention", "ready", "web", "optional", "filled"];
+const panelGroups = ["attention", "optional", "ready", "web", "filled"];
 let session = null;
 let windowId;
 let targetId;
@@ -95,7 +97,7 @@ function setBusy(value, phase = "review") {
   busy = value;
   if (session) session.phase = phase;
   for (const id of ["prepare", "useCurrent", "language", "learn", "refresh", "saveLearned", "saveResults", "selectAll", "clearSelection", "showAll", "allowPageAccess"]) $(id).disabled = value;
-  document.querySelectorAll("[data-answer], [data-selected], [data-binding], [data-locate], [data-result-locate], [data-group-toggle], [data-learn-check], [data-learn-answer], [data-learn-scope], [data-frame-origin]").forEach((input) => { input.disabled = value || input.dataset.unavailable === "true"; });
+  document.querySelectorAll("[data-answer], [data-selected], [data-binding], [data-locate], [data-result-locate], [data-group-toggle], [data-learn-check], [data-learn-answer], [data-learn-scope], [data-frame-origin], [data-use-suggestion]").forEach((input) => { input.disabled = value || input.dataset.unavailable === "true"; });
   document.querySelectorAll("[data-draft], [data-draft-send], [data-draft-cancel]").forEach((input) => { input.disabled = value || session?.stale || input.dataset.draftUnavailable === "true"; });
   document.querySelectorAll("#recordCompany, #recordRole, #recordRecent, #saveRecord, #saveRecordAnyway").forEach((input) => { input.disabled = value || session?.stale; });
   $("cancel").hidden = !value || phase === "saving";
@@ -119,9 +121,9 @@ function refreshSummary() {
   $("selectAll").disabled = busy || session?.stale || !stats.eligible;
   $("clearSelection").disabled = busy || !stats.selected;
   $("undo").disabled = busy || session?.stale || !(session?.results || []).some(canUndo);
-  $("countFill").textContent = `将填写 ${view.counts.fill}`;
-  $("countAttention").textContent = `要你看 ${view.counts.attention}`;
-  $("countSkip").textContent = `不填 ${view.counts.skip}`;
+  $("countFill").textContent = `可填 ${view.counts.fill} 项`;
+  $("countAttention").textContent = `看一眼 ${view.counts.attention}`;
+  $("countSkip").textContent = `没资料 ${view.counts.missing}`;
   $("showAll").hidden = !prepared || !plan.length;
   $("showAll").disabled = busy || session?.stale;
   $("showAll").textContent = session?.showAll ? "恢复默认收起" : "展开全部题目";
@@ -150,27 +152,15 @@ function render() {
     $("coverage").hidden = true;
   }
   const view = buildPanelView(session?.plan || [], session?.results || [], facts);
-  const bindingGroups = new Set();
   const renderSegments = (items) => {
     const groups = new Map();
     for (const item of items) {
       if (!groups.has(item.groupId)) groups.set(item.groupId, []);
       groups.get(item.groupId).push(item);
     }
-    return [...groups.entries()].map(([id, members]) => {
-    const items = members;
-    const name = [items[0].section, items[0].group].filter(Boolean).join(" / ") || "当前页面";
-    const needsBinding = !bindingGroups.has(id) && items.some((p) => /^(education|experience)\./.test(p.entityId));
-    if (needsBinding) bindingGroups.add(id);
-    const entities = [...new Set(facts.filter((f) => /^(education|experience)\./.test(f.entityId)).map((f) => f.entityId))];
-    const bindingName = (entity) => {
-      const names = facts.filter((fact) => fact.entityId === entity && /\.(?:company|role|university)(?:\.(?:zh|en))?$/.test(fact.id)).map((fact) => fact.value).filter(Boolean);
-      return [entityLabel(entity), ...new Set(names)].join(" · ");
-    };
-    const unresolved = items.some((p) => p.entityId.includes("unknown"));
-    const bindingPrompt = items[0].entityId.startsWith("experience.") ? "请选择是哪段实习" : "请选择对应教育经历";
-    const binding = needsBinding ? `<details class="binding" ${unresolved ? "open" : ""}><summary>对应：${escape(session.bindings?.[id] ? bindingName(session.bindings[id]) : entityLabel(items[0].entityId))}</summary><select aria-label="此分组对应的经历" data-binding="${escape(id)}" ${busy ? "disabled" : ""}><option value="">${unresolved ? bindingPrompt : "使用当前识别的对应经历"}</option>${entities.map((e) => `<option value="${escape(e)}" ${session.bindings?.[id] === e ? "selected" : ""}>${escape(bindingName(e))}</option>`).join("")}</select></details>` : "";
-    return `<section class="subgroup"><div class="subgroup-header"><h3>${escape(name)}</h3>${binding}</div>${items.map(renderItem).join("")}</section>`;
+    return [...groups.values()].map((members) => {
+      const name = [members[0].section, members[0].group].filter(Boolean).join(" / ") || "当前页面";
+      return `<section class="subgroup"><div class="subgroup-header"><h3>${escape(name)}</h3></div>${members.map(renderItem).join("")}</section>`;
     }).join("");
   };
   // Move the original buttons out before replacing their parent; listeners survive.
@@ -178,14 +168,16 @@ function render() {
   $("selectionTools").hidden = !previewStats(session?.plan || []).eligible;
   $("selectAll").textContent = "全选";
   $("clearSelection").textContent = "全不选";
-  const titles = { attention: "要你看", ready: "将填写", web: "在网页里处理", optional: "其他选填", filled: "网页已有" };
-  const openGroups = session?.openGroups || ["attention"];
-  $("questions").innerHTML = panelGroups.map((group) => {
+  const titles = { attention: "看一眼", ready: "直接填", web: "在网页里处理", optional: "没资料", filled: "网页已有" };
+  const openGroups = session?.openGroups || ["attention", "optional"];
+  $("questions").innerHTML = renderBindings() + panelGroups.map((group) => {
     const items = view.groups[group];
     if (!items.length) return "";
     const opened = openGroups.includes(group);
-    const summary = group === "ready" ? view.readySections.slice(0, 3).map((part) => `${part.name} ${part.count}`).join(" · ") : group === "web" ? items.slice(0, 3).map((item) => item.label).join("、") : "";
-    const rows = group === "attention" && items.length > 15 ? `${renderSegments(items.slice(0, 15))}<button class="text-button" data-more-toggle>${session?.attentionMore ? "收起更多题目" : `还有 ${items.length - 15} 题`}</button><div class="group-more" data-more ${session?.showAll || session?.attentionMore ? "" : "hidden"}>${renderSegments(items.slice(15))}</div>` : renderSegments(items);
+    const names = (list) => list.slice(0, 6).join("、") + (list.length > 6 ? ` 等 ${list.length} 题` : "");
+    const summary = group === "ready" ? names(view.readyLabels) : group === "web" ? names(items.map((item) => item.label)) : "";
+    const limit = group === "attention" || group === "optional" ? 15 : Infinity;
+    const rows = items.length > limit ? `${renderSegments(items.slice(0, limit))}<button class="text-button" data-more-toggle>${session?.attentionMore ? "收起更多题目" : `还有 ${items.length - limit} 题`}</button><div class="group-more" data-more ${session?.showAll || session?.attentionMore ? "" : "hidden"}>${renderSegments(items.slice(limit))}</div>` : renderSegments(items);
     const selectionHeader = group === "ready" || group === "attention" && !view.groups.ready.length;
     return `<section class="group" data-group="${group}"><div class="group-header"><h2><button class="group-toggle" data-group-toggle="${group}" aria-expanded="${opened}" ${busy ? "disabled" : ""}>${titles[group]} ${items.length} 题 ${opened ? "▾" : "▸"}</button></h2>${selectionHeader ? '<span data-selection-slot></span>' : ""}</div>${summary ? `<p class="group-summary">${escape(summary)}</p>` : ""}<div class="group-body" ${opened ? "" : "hidden"}>${rows}</div></section>`;
   }).join("");
@@ -193,6 +185,47 @@ function render() {
   if (selectionSlot) selectionSlot.appendChild($("selectionTools"));
   renderResults();
   refreshSummary();
+}
+// One row per education or internship block on the page. A block's choice
+// covers all of its questions, so experiences are checked once, not per field.
+function bindingBlocks(plan) {
+  const blocks = new Map();
+  for (const item of plan) {
+    const kind = entityKind(item.baseEntityId);
+    if (!kind || !item.bindingKey) continue;
+    if (!blocks.has(item.bindingKey)) blocks.set(item.bindingKey, { key: item.bindingKey, kind, section: item.section || item.group || "", entityId: item.entityId, auto: false, explicit: false });
+    const block = blocks.get(item.bindingKey);
+    block.auto ||= item.bindingAuto === true;
+    block.explicit ||= Boolean(session?.bindings?.[item.bindingKey]);
+  }
+  return [...blocks.values()];
+}
+function bindingName(entity) {
+  const names = facts.filter((fact) => fact.entityId === entity && /\.(?:company|role|university)(?:\.(?:zh|en))?$/.test(fact.id)).map((fact) => fact.value).filter(Boolean);
+  return [entityLabel(entity), ...new Set(names)].join(" · ");
+}
+// Short option text: the row title already says 教育 1 / 实习 2.
+function blockChoiceName(entity) {
+  const value = (pattern) => facts.find((fact) => fact.entityId === entity && pattern.test(fact.id))?.value || "";
+  if (entityKind(entity) === "education") return [entity === "education.master" ? "硕士" : entity === "education.bachelor" ? "本科" : entityLabel(entity), value(/\.university(?:\.(?:zh|en))?$/)].filter(Boolean).join(" · ");
+  return [value(/\.company(?:\.(?:zh|en))?$/), value(/\.role(?:\.(?:zh|en))?$/)].filter(Boolean).join(" · ") || entityLabel(entity);
+}
+function renderBindings() {
+  if (!session?.snapshot) return "";
+  const blocks = bindingBlocks(session.plan || []);
+  if (!blocks.length) return "";
+  const duplicates = duplicateBindingKeys(session.plan || []);
+  const counters = { education: 0, experience: 0 };
+  const rows = blocks.map((block) => {
+    const title = `${block.kind === "education" ? "教育" : "实习"} ${++counters[block.kind]}`;
+    const entities = [...new Set(facts.filter((fact) => entityKind(fact.entityId) === block.kind && !fact.entityId.endsWith(".unknown")).map((fact) => fact.entityId))];
+    const unknown = block.entityId.endsWith(".unknown");
+    const options = [`<option value="${block.kind}.unknown" ${unknown ? "selected" : ""}>待指定，先不填</option>`, ...entities.map((entity) => `<option value="${escape(entity)}" ${block.entityId === entity ? "selected" : ""}>${escape(blockChoiceName(entity))}</option>`)].join("");
+    const note = session.bindingReviewKeys?.includes(block.key) ? "请重新确认" : duplicates.has(block.key) ? "重复对应，请核对" : unknown && !block.explicit ? "请选择" : "";
+    return `<div class="binding-row"><span class="binding-title">${title}${block.section ? `<small>${escape(block.section)}</small>` : ""}</span><select data-binding="${escape(block.key)}" aria-label="${title}对应的资料" ${busy ? "disabled" : ""}>${options}</select>${note ? `<span class="binding-note">${note}</span>` : ""}</div>`;
+  });
+  const hint = blocks.some((block) => block.auto && !block.explicit) ? "按页面顺序对应，可改" : "可改";
+  return `<section class="bindings" aria-label="经历对应"><h2>经历对应 <span class="hint">${hint}</span></h2>${rows.join("")}</section>`;
 }
 function renderItem(item) {
   const unavailable = !!item.value || !item.supported;
@@ -212,7 +245,9 @@ function renderItem(item) {
   const draftHasFacts = draftAvailable && !!buildDraftBatch(item, facts, session.snapshot, session.language);
   const confirmation = draftConfirmation?.session === session && draftConfirmation.fieldId === item.fieldId ? draftConfirmation : null;
   const draftControls = draftAvailable ? `<button type="button" class="text-button" data-draft data-draft-unavailable="${!draftHasFacts}" ${busy || session.stale || !draftHasFacts ? "disabled" : ""}>AI 写草稿</button>${!draftHasFacts ? '<p class="hint">暂无可引用资料，请先补充个人信息。</p>' : ""}${confirmation ? `<div class="draft-confirmation" data-draft-confirmation><p class="hint">将发送：这道题、岗位描述，以及 ${confirmation.batch.facts.length} 项资料：${escape(confirmation.batch.facts.map((fact) => fact.label).join("、"))}</p><button type="button" data-draft-send ${busy || session.stale ? "disabled" : ""}>发送</button> <button type="button" data-draft-cancel ${busy || session.stale ? "disabled" : ""}>取消</button></div>` : ""}` : "";
-  return `<article class="question ${item.status === "review" ? "needs-review" : ""} ${session?.sourceOpen?.includes(item.fieldId) ? "source-open" : ""}" data-id="${escape(item.fieldId)}"><div class="question-head">${unavailable ? "" : `<input aria-label="选中${escape(item.label)}" type="checkbox" data-selected data-unavailable="${unselectable}" ${item.selected ? "checked" : ""} ${unselectable || busy ? "disabled" : ""}>`}<label data-source-toggle role="button" tabindex="0">${escape(item.label)}${item.constraints.required ? " *" : ""}</label><span class="status ${item.status}" ${item.status === "review" || draft ? "" : "hidden"}>${draft ? "草稿" : labels[item.status]}</span>${labelWarning}<button data-locate ${disabled}>定位</button></div>${input}${draftControls}<p class="source">${escape(item.source || item.reason)}</p>${item.visualEvidence ? `<p class="source">截图辅助：${escape(item.visualEvidence)}</p>` : ""}${item.optionError ? `<p class="source">选项读取：${escape(item.optionError)}</p>` : ""}<p class="source" data-error>${escape(item.answer ? validateValue(item, item.answer) : "")}</p></article>`;
+  const compact = !item.narrative && item.kind !== "textarea" && !item.constraints.multiple && !item.dateRange && [...String(item.label)].length <= 24;
+  const suggestion = !unavailable && !item.answer && item.memorySuggestion ? `<p class="suggestion">别的岗位存过：<strong>${escape(item.memorySuggestion.answer)}</strong> <button type="button" class="text-button" data-use-suggestion ${busy || session?.stale ? "disabled" : ""}>用这个</button></p>` : "";
+  return `<article class="question ${compact ? "compact" : ""} ${item.status === "review" ? "needs-review" : ""} ${session?.sourceOpen?.includes(item.fieldId) ? "source-open" : ""}" data-id="${escape(item.fieldId)}"><div class="question-head">${unavailable ? "" : `<input aria-label="选中${escape(item.label)}" type="checkbox" data-selected data-unavailable="${unselectable}" ${item.selected ? "checked" : ""} ${unselectable || busy ? "disabled" : ""}>`}<label data-source-toggle role="button" tabindex="0">${escape(item.label)}${item.constraints.required ? " *" : ""}</label><span class="status ${item.status}${draft ? " is-draft" : ""}" ${item.status === "review" || draft ? "" : "hidden"}>${draft ? "草稿" : labels[item.status]}</span>${labelWarning}</div><div class="question-answer">${input}</div><button class="locate" data-locate aria-label="在网页中定位${escape(item.label)}" ${disabled}>定位</button>${suggestion}${draftControls}<p class="source">${escape(item.source || item.reason)}</p>${item.visualEvidence ? `<p class="source">截图辅助：${escape(item.visualEvidence)}</p>` : ""}${item.optionError ? `<p class="source">选项读取：${escape(item.optionError)}</p>` : ""}<p class="source" data-error>${escape(item.answer ? validateValue(item, item.answer) : "")}</p></article>`;
 }
 function renderResults() {
   const results = session?.results || [];
@@ -243,7 +278,7 @@ async function bindCurrent() {
   const [tab] = await chrome.tabs.query({ active: true, windowId });
   if (!/^https?:\/\//.test(tab?.url || "")) throw new Error("请切换到申请网站，再点击改为当前页面");
   targetId = tab.id;
-  session = { tabId: targetId, language: $("language").value, languageExplicit: session?.languageExplicit === true, plan: [], bindings: {}, results: [], openGroups: ["attention"], phase: "idle" };
+  session = { tabId: targetId, language: $("language").value, languageExplicit: session?.languageExplicit === true, plan: [], bindings: {}, results: [], openGroups: ["attention", "optional"], phase: "idle" };
   await chrome.storage.session.set({ [targetKey()]: targetId });
   await persist();
   render();
@@ -277,10 +312,22 @@ async function prepare(learning = false, preserve = false) {
     if (cancelled || requestToken !== prepareToken || targetId !== scannedTabId) return;
     const language = previous?.languageExplicit ? $("language").value : detectPageLanguage(snapshot);
     $("language").value = language;
-    facts = factsFromProfile(profile, language);
+    facts = pageFacts(profile, language);
     const sameDocuments = preserve && previous?.snapshot?.url === snapshot.url && JSON.stringify(previous.snapshot.frames.map((f) => f.documentId)) === JSON.stringify(snapshot.frames.map((f) => f.documentId));
-    const bindings = sameDocuments ? previous.bindings || {} : {};
-    session = { schemaVersion: SESSION_VERSION, tabId: targetId, snapshot, language, languageExplicit: previous?.languageExplicit === true, profileVersion: versionOf(profile), memoryVersion: versionOf(memories), settingsVersion: versionOf(settings), aiEnabled: settings.enabled && !!settings.apiKey, bindings, results: sameDocuments ? previous.results || [] : [], openGroups: sameDocuments ? previous.openGroups || ["attention"] : ["attention"], showAll: sameDocuments && previous.showAll === true, attentionMore: sameDocuments && previous.attentionMore === true, plan: preparePlan(snapshot, facts, memories, language, bindings), phase: "review", stale: false };
+    let previousPlan = previous?.plan || [];
+    let bindings = sameDocuments ? freezeEditedBindings(previousPlan, previous.bindings || {}) : {};
+    let bindingReviewKeys = [];
+    if (sameDocuments) {
+      // Restore only visual metadata whose raw controls still match, then
+      // verify block identity before using any old explicit binding.
+      const raw = preparePlan(snapshot, facts, memories, language, bindings);
+      if (previous.language === language) restoreVisualContext(snapshot, previousPlan, raw);
+      const checked = refreshBindings(previousPlan, preparePlan(snapshot, facts, memories, language, bindings), bindings, previous.bindingReviewKeys || []);
+      bindings = checked.bindings;
+      bindingReviewKeys = checked.reviewKeys;
+      previousPlan = checked.previousPlan;
+    }
+    session = { schemaVersion: SESSION_VERSION, tabId: targetId, snapshot, language, languageExplicit: previous?.languageExplicit === true, profileVersion: versionOf(profile), memoryVersion: versionOf(memories), settingsVersion: versionOf(settings), aiEnabled: settings.enabled && !!settings.apiKey, bindings, bindingReviewKeys, results: sameDocuments ? previous.results || [] : [], openGroups: sameDocuments ? previous.openGroups || ["attention", "optional"] : ["attention", "optional"], showAll: sameDocuments && previous.showAll === true, attentionMore: sameDocuments && previous.attentionMore === true, plan: preparePlan(snapshot, facts, memories, language, bindings), phase: "review", stale: false };
     if (sameDocuments) for (const key of ["recordDraft", "recordEdited", "recentJobs", "recordSaved", "recordInfo", "recordError"]) {
       if (Object.hasOwn(previous, key)) session[key] = structuredClone(previous[key]);
     }
@@ -311,12 +358,12 @@ async function prepare(learning = false, preserve = false) {
       } catch (error) { optionErrors.set(selects[i].fieldId, error.message); }
     }
     session.plan = preparePlan(snapshot, facts, memories, language, bindings).map((item) => ({ ...item, optionError: optionErrors.get(item.fieldId) || "" }));
-    if (sameDocuments && previous.language === language && restoreVisualContext(snapshot, previous.plan, session.plan)) {
+    if (sameDocuments && previous.language === language && restoreVisualContext(snapshot, previousPlan, session.plan)) {
       session.plan = preparePlan(snapshot, facts, memories, language, bindings).map((item) => ({ ...item, optionError: optionErrors.get(item.fieldId) || "" }));
     }
     if (sameDocuments && previous.language === language && previous.profileVersion === session.profileVersion && previous.memoryVersion === session.memoryVersion) {
-      session.plan = reconcilePlan(previous.plan, session.plan);
-      previousChoices = previous.plan;
+      session.plan = reconcilePlan(previousPlan, session.plan);
+      previousChoices = previousPlan;
     }
     previewReady = true;
     render(); await persist();
@@ -379,7 +426,7 @@ async function prepare(learning = false, preserve = false) {
         } catch (error) { if (!cancelled) errors.push(error.name === "TimeoutError" ? "AI 请求超时" : error.message); }
       }
     }
-    tell(session.stale ? "个人资料或目标页面已变化，请重新识别。" : cancelled ? "已停止 AI 准备，保留已得到的结果。" : errors.length ? `已有答案可预览确认；${errors.join("；")}` : "看一下“要你看”里的题，然后点“填写”。");
+    tell(session.stale ? "个人资料或目标页面已变化，请重新识别。" : cancelled ? "已停止 AI 准备，保留已得到的结果。" : errors.length ? `已有答案可预览确认；${errors.join("；")}` : "核对“经历对应”和“看一眼”，补上“没资料”的题，然后点“填写”。");
   } catch (error) {
     if (cancelled || requestToken !== prepareToken || targetId !== scannedTabId) return;
     if (!previewReady && session === originalSession && session?.snapshot) session.stale = true;
@@ -509,10 +556,10 @@ async function fillSelected(undo = false) {
   }
 }
 function showLearning(items) {
-  items = items.map((item) => ({ ...item, language: item.language || session.language, pageUrl: item.pageUrl || session.snapshot.url }));
+  items = items.map((item) => ({ ...item, language: learningLanguage(item, session.language), pageUrl: item.pageUrl || session.snapshot.url }));
   learnItems = items;
   $("learnPreview").hidden = !items.length;
-  $("learnList").innerHTML = items.map((item, index) => `<article class="memory-preview" data-learn="${index}"><label><input type="checkbox" data-learn-check checked> ${escape(item.contextPath || item.label)}</label><textarea class="answer" data-learn-answer rows="3">${escape(item.answer)}</textarea><label>复用范围 <select data-learn-scope><option value="page">仅此岗位链接</option><option value="global">通用答案</option></select></label><p class="hint">主体：${escape(entityLabel(item.entityId))} · ${(item.language || session.language) === "en" ? "English" : "中文"}</p></article>`).join("");
+  $("learnList").innerHTML = items.map((item, index) => `<article class="memory-preview" data-learn="${index}"><label><input type="checkbox" data-learn-check checked> ${escape(item.contextPath || item.label)}</label><textarea class="answer" data-learn-answer rows="3">${escape(item.answer)}</textarea><label>复用范围 <select data-learn-scope><option value="page" ${generalMemoryByDefault(item) ? "" : "selected"}>仅此岗位链接</option><option value="global" ${generalMemoryByDefault(item) ? "selected" : ""}>通用答案</option></select></label><p class="hint">主体：${escape(entityLabel(item.entityId))} · ${(item.language || session.language) === "en" ? "English" : "中文"}${learningQuestion(item) !== item.label ? ` · ${escape(learningQuestion(item))}` : ""}</p></article>`).join("");
   if (!items.length) tell("未找到可学习的已填写答案。");
 }
 async function saveLearned() {
@@ -521,7 +568,7 @@ async function saveLearned() {
   const selected = [...$("learnList").querySelectorAll("[data-learn]")].filter((node) => node.querySelector("[data-learn-check]").checked).map((node) => {
     const item = learnItems[Number(node.dataset.learn)];
     const scope = node.querySelector("[data-learn-scope]").value === "global" ? "global" : scopeFor(item.pageUrl || session.snapshot.url);
-    return { node, memory: { question: item.label, answer: node.querySelector("[data-learn-answer]").value.trim(), language: item.language || session.language, entityId: item.entityId, scope, origin: "user_confirmed", contextPath: item.contextPath } };
+    return { node, memory: { question: learningQuestion(item), answer: node.querySelector("[data-learn-answer]").value.trim(), language: item.language || session.language, entityId: item.entityId, scope, origin: "user_confirmed", contextPath: item.contextPath } };
   });
   if (!selected.length) { tell("请先选中已核对的答案。"); return; }
   if (selected.some(({ memory }) => !memory.answer)) throw new Error("选中的答案不能为空，请补充后再保存。");
@@ -605,7 +652,7 @@ for (const [id, selected] of [["selectAll", true], ["clearSelection", false]]) $
 $("showAll").addEventListener("click", run(async () => {
   if (busy || !session || session.stale) return;
   session.showAll = !session.showAll;
-  session.openGroups = session.showAll ? [...panelGroups] : ["attention"];
+  session.openGroups = session.showAll ? [...panelGroups] : ["attention", "optional"];
   session.attentionMore = session.showAll;
   render(); await persist();
 }));
@@ -634,6 +681,7 @@ $("questions").addEventListener("input", run(async (event) => {
     document.querySelectorAll("[data-draft-confirmation]").forEach((confirmation) => confirmation.remove());
     item.answer = event.target.multiple ? JSON.stringify([...event.target.selectedOptions].map((op) => op.value).filter(Boolean)) : event.target.value;
     item.edited = true; item.source = "本次手动编辑"; item.factIds = []; item.status = "review";
+    session.bindings = freezeEditedBindings(session.plan, session.bindings);
     item.selectionExplicit = false;
     item.selected = isFillable(item);
     const checkbox = node.querySelector("[data-selected]");
@@ -648,11 +696,19 @@ $("questions").addEventListener("input", run(async (event) => {
   refreshSummary(); await persist();
 }));
 $("questions").addEventListener("change", run(async (event) => {
-  if (!event.target.matches("[data-binding]") || busy) return;
+  if (!event.target.matches("[data-binding]") || busy || !session || session.stale) return;
   clearDraftConfirmation();
-  session.bindings[event.target.dataset.binding] = event.target.value;
+  const key = event.target.dataset.binding;
+  const change = changeBinding(session.plan, session.bindings, key, event.target.value);
+  session.bindings = change.bindings;
+  if (change.blocked) {
+    render(); await persist();
+    tell("这段经历已有你手改的答案，已保留答案和当前对应；如需换经历，请重新识别后先调整对应，再补写答案。");
+    return;
+  }
+  session.bindingReviewKeys = (session.bindingReviewKeys || []).filter((entry) => entry !== key);
   const newPlan = preparePlan(session.snapshot, facts, await getMemories(), session.language, session.bindings);
-  session.plan = newPlan.map((p) => p.groupId === event.target.dataset.binding ? finalizePreview([p])[0] : session.plan.find((old) => old.fieldId === p.fieldId) || p);
+  session.plan = mergeBindingPlan(session.plan, newPlan, key);
   render(); await persist();
 }));
 $("questions").addEventListener("click", run(async (event) => {
@@ -667,10 +723,20 @@ $("questions").addEventListener("click", run(async (event) => {
     else await confirmDraft(item);
     return;
   }
+  const use = event.target.closest("[data-use-suggestion]");
+  if (use && session && !session.stale) {
+    const item = session.plan.find((candidate) => candidate.fieldId === use.closest("[data-id]")?.dataset.id);
+    if (!item?.memorySuggestion || item.answer) return;
+    Object.assign(item, { answer: item.memorySuggestion.answer, source: "已确认问答记忆 · 其他岗位", memoryId: item.memorySuggestion.memoryId, memoryVersion: item.memorySuggestion.memoryVersion,
+      status: "review", reason: "这条答案来自别的岗位，已由你选择使用", edited: true, selectionExplicit: true });
+    item.selected = isFillable(item);
+    session.bindings = freezeEditedBindings(session.plan, session.bindings);
+    render(); await persist(); return;
+  }
   const toggle = event.target.closest("[data-group-toggle]");
   if (toggle && session) {
     const id = toggle.dataset.groupToggle;
-    const opened = new Set(session.openGroups || ["attention"]);
+    const opened = new Set(session.openGroups || ["attention", "optional"]);
     if (opened.has(id)) opened.delete(id); else opened.add(id);
     session.openGroups = [...opened]; session.showAll = false;
     render(); await persist(); return;
@@ -734,7 +800,7 @@ run(async () => {
   targetId = data[targetKey()];
   session = await loadSession(windowId);
   if (session?.tabId !== targetId) session = null;
-  facts = factsFromProfile(await getProfile(), session?.language || "zh");
+  facts = pageFacts(await getProfile(), session?.language || "zh");
   if (session?.snapshot) {
     try { await checkTarget(session.snapshot); } catch { session.stale = true; }
     if (session.schemaVersion !== SESSION_VERSION || versionOf(await getMemories()) !== session.memoryVersion) session.stale = true;

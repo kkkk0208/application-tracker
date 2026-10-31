@@ -1,0 +1,1187 @@
+
+========================================================================
+FILE: application-tracker-extension/scripts/extension-tests.mjs (continued)
+SHA256: 40e62468bd9caad9326b416c750f70e17479af5f75bd2a5a854ab7b7761bbee9
+L0221 |     await saveNewRecord({ company: "导出后新增的公司", role: "恢复测试岗位", source: "company_portal", portalLink: "https://example.com/after-backup", appliedDate: "2026-09-21", status: "applied" });
+L0222 |     await saveProfile({ ...await getProfile(), email: "changed-before-restore@example.com" });
+L0223 |     const memory = (await getMemories())[0];
+L0224 |     await saveMemory({ ...memory, answer: "导入前更新的答案" });
+L0225 |   });
+L0226 |   const beforeImport = await readBackupState();
+L0227 |   assert.equal(beforeImport.data.records.length, 17);
+L0228 |   await memoryPage.locator("#importBackup").setInputFiles(backupPath);
+L0229 |   await memoryPage.waitForFunction(() => !document.getElementById("backupPreview").hidden && !document.getElementById("confirmRestore").disabled);
+L0230 |   await memoryPage.locator("#restoreMode").selectOption("replace");
+L0231 |   await memoryPage.waitForFunction(() => !document.getElementById("confirmRestore").disabled && document.getElementById("restoreDescription").textContent.includes("替换全部"));
+L0232 |   assert.match(await memoryPage.locator("#backupSummary").textContent(), /备份包含 16 条投递/);
+L0233 |   assert.deepEqual((await readBackupState()).data, beforeImport.data, "A real backup preview must not write data");
+L0234 |   await memoryPage.locator("#confirmRestore").click();
+L0235 |   await memoryPage.waitForFunction(() => document.getElementById("backupPreview").hidden && document.getElementById("message").textContent.includes("恢复完成"));
+L0236 |   assert.deepEqual((await readBackupState()).data, downloadedBackup.data);
+L0237 |   assert.equal(await memoryPage.evaluate(async () => (await chrome.storage.local.get("applicationTracker.aiSettings"))["applicationTracker.aiSettings"].apiKey), apiKeyFixture);
+L0238 |   await memoryPage.locator("#restoreRecovery").waitFor({ state: "visible" });
+L0239 |   await memoryPage.locator("#restoreRecovery").click();
+L0240 |   await memoryPage.waitForFunction(() => !document.getElementById("backupPreview").hidden && !document.getElementById("confirmRestore").disabled);
+L0241 |   assert.match(await memoryPage.locator("#backupSummary").textContent(), /备份包含 17 条投递/);
+L0242 |   await memoryPage.locator("#confirmRestore").click();
+L0243 |   await memoryPage.waitForFunction(() => document.getElementById("backupPreview").hidden && document.getElementById("message").textContent.includes("恢复完成"));
+L0244 |   assert.deepEqual((await readBackupState()).data, beforeImport.data);
+L0245 |   assert.equal(await memoryPage.evaluate(async () => (await chrome.storage.local.get("applicationTracker.aiSettings"))["applicationTracker.aiSettings"].apiKey), apiKeyFixture);
+L0246 |   console.log("PASS real backup download, file preview, replacement and recovery round-trip preserve data and exclude API credentials");
+L0247 | 
+L0248 |   // A host permission allows DOM inspection, but it does not grant the distinct
+L0249 |   // captureVisibleTab privilege. Programmatic activation and opening the popup
+L0250 |   // document above deliberately do not simulate a user extension-action grant.
+L0251 |   await worker.evaluate((tabId) => chrome.tabs.update(tabId, { active: true }), ids.tabId);
+L0252 |   const deniedCapture = await panel.evaluate(async (tabId) => {
+L0253 |     const { scanPage } = await import(chrome.runtime.getURL("src/assistant/session.js"));
+L0254 |     const { captureVisualContext } = await import(chrome.runtime.getURL("src/assistant/visualCapture.js"));
+L0255 |     const snapshot = await scanPage(tabId);
+L0256 |     try {
+L0257 |       await captureVisualContext(snapshot);
+L0258 |       return { captured: true };
+L0259 |     } catch (error) {
+L0260 |       return { captured: false, code: error.code, message: error.message };
+L0261 |     }
+L0262 |   }, ids.tabId);
+L0263 |   assert.equal(deniedCapture.captured, false);
+L0264 |   assert.equal(deniedCapture.code, "VISUAL_PERMISSION");
+L0265 |   assert.match(deniedCapture.message, /重新点击扩展图标/);
+L0266 |   assert.match(deniedCapture.message, /继续使用网页文字识别/);
+L0267 |   const savedState = await panel.evaluate(async () => JSON.stringify({ local: await chrome.storage.local.get(null), session: await chrome.storage.session.get(null) }));
+L0268 |   assert.equal(savedState.includes("data:image/"), false, "A denied screenshot must not leave image data in extension storage");
+L0269 |   console.log("PASS real screenshot permission denial explains recovery and preserves the text-recognition fallback without storing images");
+L0270 | 
+L0271 |   const aiPage = await context.newPage();
+L0272 |   aiPage.on("pageerror", (error) => errors.push(error.message));
+L0273 |   const priorAiSettings = await worker.evaluate(async () => (await chrome.storage.local.get("applicationTracker.aiSettings"))["applicationTracker.aiSettings"]);
+L0274 |   await aiPage.goto(`chrome-extension://${extensionId}/src/ai/ai.html`);
+L0275 |   await aiPage.waitForFunction(() => document.querySelector('[name="apiKey"]').value === "fixture-key-must-never-be-exported");
+L0276 |   assert.equal(await aiPage.locator('[name="visionEnabled"]').isChecked(), false);
+L0277 |   await aiPage.locator('[name="visionEnabled"]').check();
+L0278 |   await aiPage.locator('button[type="submit"]').click();
+L0279 |   await aiPage.locator("#message").waitFor({ state: "visible" });
+L0280 |   await aiPage.reload();
+L0281 |   await aiPage.waitForFunction(() => document.querySelector('[name="visionEnabled"]').checked);
+L0282 |   const optedIn = await worker.evaluate(async () => (await chrome.storage.local.get("applicationTracker.aiSettings"))["applicationTracker.aiSettings"]);
+L0283 |   assert.equal(optedIn.visionEnabled, true);
+L0284 |   assert.equal(optedIn.enabled, false, "Screenshot opt-in must not independently enable AI calls");
+L0285 |   assert.equal(optedIn.model, priorAiSettings.model);
+L0286 |   assert.equal(optedIn.apiKey, priorAiSettings.apiKey);
+L0287 |   await aiPage.locator('[name="visionEnabled"]').uncheck();
+L0288 |   await aiPage.locator('button[type="submit"]').click();
+L0289 |   await aiPage.locator("#message").waitFor({ state: "visible" });
+L0290 |   assert.deepEqual(await worker.evaluate(async () => (await chrome.storage.local.get("applicationTracker.aiSettings"))["applicationTracker.aiSettings"]), priorAiSettings);
+L0291 |   await aiPage.close();
+L0292 |   console.log("PASS real AI settings screen persists screenshot opt-in and opt-out without enabling AI or changing the model and key");
+L0293 |   await target.goto(origin + "/cross");
+L0294 |   await target.frameLocator("iframe").locator("#website").waitFor();
+L0295 |   await preparePage();
+L0296 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled && document.getElementById("coverage").textContent.includes("1/2"));
+L0297 |   const crossOrigin = `http://localhost:${server.address().port}`;
+L0298 |   assert.equal(await panel.getByRole("button", { name: `允许读取内嵌表单（localhost:${server.address().port}）`, exact: true }).count(), 1);
+L0299 |   const crossState = await panel.evaluate(async (windowId) => {
+L0300 |     const { loadSession } = await import(chrome.runtime.getURL("src/assistant/store.js"));
+L0301 |     const saved = await loadSession(windowId);
+L0302 |     return { failedFrames: saved.snapshot.failedFrames, fields: saved.snapshot.fields.length, permissions: await chrome.permissions.getAll() };
+L0303 |   }, ids.windowId);
+L0304 |   assert.equal(crossState.failedFrames.length, 1);
+L0305 |   assert.equal(crossState.failedFrames[0].origin, crossOrigin);
+L0306 |   assert.ok(crossState.failedFrames[0].frameId > 0);
+L0307 |   assert.equal(crossState.fields, 5);
+L0308 |   assert.ok(!crossState.permissions.origins.some((pattern) => /localhost|<all_urls>/.test(pattern)), "An optional permission must not be granted by scanning");
+L0309 |   assert.equal(await target.frameLocator("iframe").locator("#website").inputValue(), "");
+L0310 |   console.log("PASS real cross-origin iframe denial preserves main-page preview and offers only that frame origin without requesting access automatically");
+L0311 |   await target.goto(`http://localhost:${server.address().port}/apply?token=private-test-token`);
+L0312 |   await preparePage();
+L0313 |   await panel.locator("#allowPageAccess").waitFor({ state: "visible" });
+L0314 |   assert.match(await panel.locator("#message").textContent(), /尚未获得.*读取权限/);
+L0315 |   assert.ok((await panel.locator("#allowPageAccess").textContent()).includes(`localhost:${server.address().port}`));
+L0316 |   const mainDenied = await panel.evaluate(async (tabId) => {
+L0317 |     const { scanPage } = await import(chrome.runtime.getURL("src/assistant/session.js"));
+L0318 |     try { await scanPage(tabId); return { unexpectedSuccess: true }; }
+L0319 |     catch (error) { return { code: error.code, message: error.message, origin: error.origin }; }
+L0320 |   }, ids.tabId);
+L0321 |   assert.equal(mainDenied.code, "PAGE_ACCESS_REQUIRED");
+L0322 |   assert.equal(mainDenied.origin, `http://localhost:${server.address().port}`);
+L0323 |   assert.equal(await panel.evaluate((origin) => chrome.permissions.contains({ origins: [origin + "/*"] }), mainDenied.origin), false);
+L0324 |   assert.ok(!mainDenied.message.includes("private-test-token"));
+L0325 |   const afterDeniedPermissions = await worker.evaluate(() => chrome.permissions.getAll());
+L0326 |   assert.ok(!afterDeniedPermissions.origins.some((pattern) => /localhost|<all_urls>/.test(pattern)));
+L0327 |   assert.equal(await target.locator("#name").inputValue(), "");
+L0328 |   await target.goto(origin + "/apply"); await preparePage();
+L0329 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled && !document.getElementById("fill").disabled);
+L0330 |   assert.equal(await panel.locator("#allowPageAccess").isVisible(), false);
+L0331 |   assert.equal(await target.locator("#name").inputValue(), "");
+L0332 |   console.log("PASS real main-frame access denial is classified without tokens or automatic grants, and returning to an allowed page recovers preview only");
+L0333 |   assert.deepEqual(errors, []);
+L0334 |   console.log("Extension end-to-end cases passed: 15");
+L0335 | } catch (error) {
+L0336 |   for (const page of context?.pages() || []) if (/\/src\/(?:sidepanel\/assistant|memory\/memory)\.html$/.test(page.url())) {
+L0337 |     const diagnostic = await page.evaluate(() => Object.fromEntries(["message", "connection", "summary", "resultSummary", "resultList", "backupSummary", "restoreDescription"].map((id) => [id, document.getElementById(id)?.textContent]))).catch(() => ({}));
+L0338 |     console.error("Extension UI diagnostic:", JSON.stringify(diagnostic));
+L0339 |   }
+L0340 |   throw error;
+L0341 | } finally {
+L0342 |   if (context) await context.close().catch((error) => console.error("Browser cleanup:", error.message));
+L0343 |   if (server.listening) { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
+L0344 |   // Resolve and verify the exact mkdtemp directory before recursive cleanup.
+L0345 |   if (temporary && path.dirname(path.resolve(temporary)) === path.resolve(tmpdir()) && path.basename(temporary).startsWith("application-assistant-test-")) {
+L0346 |     await rm(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+L0347 |   }
+L0348 | }
+
+========================================================================
+FILE: application-tracker-extension/scripts/http-context-browser-tests.mjs
+SHA256: 9aaedabda030a8df2957a1b70fa2e423af5a3288e85da6713410829b8edebfa6
+L0001 | // Exercise the real MV3 isolated world on non-localhost HTTP, not a main-world
+L0002 | // mock. Synthetic routes never contact a recruitment site or read user data.
+L0003 | import assert from "node:assert/strict";
+L0004 | import { mkdtemp, cp, readFile, writeFile, rm } from "node:fs/promises";
+L0005 | import { createRequire } from "node:module";
+L0006 | import { homedir, tmpdir } from "node:os";
+L0007 | import path from "node:path";
+L0008 | 
+L0009 | const require = createRequire(import.meta.url);
+L0010 | let playwright;
+L0011 | try { playwright = require("playwright"); }
+L0012 | catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
+L0013 | const root = path.resolve(import.meta.dirname, "..");
+L0014 | const temporary = await mkdtemp(path.join(tmpdir(), "application-http-test-"));
+L0015 | const extensionPath = path.join(temporary, "extension");
+L0016 | const fixtures = [
+L0017 |   { url: "http://bank-fixture.test/apply", secure: false },
+L0018 |   { url: "http://127.0.0.1:8765/apply", secure: true },
+L0019 |   { url: "https://secure-fixture.test/apply", secure: true }
+L0020 | ];
+L0021 | const html = '<!doctype html><meta charset="utf-8"><title>HTTP fixture</title><form><label>姓名<input id="name"></label><label>开始时间<input id="start"></label><label>工作职责<textarea id="duties"></textarea></label><label>学历<select id="degree"><option value="">请选择</option><option>本科</option><option>硕士</option></select></label></form>';
+L0022 | const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+L0023 | let context;
+L0024 | let passed = 0;
+L0025 | try {
+L0026 |   await cp(path.join(root, "src"), path.join(extensionPath, "src"), { recursive: true });
+L0027 |   await cp(path.join(root, "vendor"), path.join(extensionPath, "vendor"), { recursive: true });
+L0028 |   const manifest = JSON.parse(await readFile(path.join(root, "manifest.json"), "utf8"));
+L0029 |   manifest.host_permissions = fixtures.map(({ url }) => new URL(url).origin + "/*");
+L0030 |   await writeFile(path.join(extensionPath, "manifest.json"), JSON.stringify(manifest));
+L0031 |   context = await playwright.chromium.launchPersistentContext(path.join(temporary, "profile"), {
+L0032 |     ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : { channel: process.platform === "win32" ? "chrome" : "chromium" }),
+L0033 |     headless: true, ignoreDefaultArgs: ["--disable-extensions"], args: ["--enable-unsafe-extension-debugging"]
+L0034 |   });
+L0035 |   const cdp = await context.browser().newBrowserCDPSession();
+L0036 |   const { id: extensionId } = await cdp.send("Extensions.loadUnpacked", { path: extensionPath });
+L0037 |   await cdp.detach();
+L0038 |   const controller = await context.newPage();
+L0039 |   await controller.goto(`chrome-extension://${extensionId}/src/records/records.html`);
+L0040 |   await controller.evaluate(async () => (await import(chrome.runtime.getURL("src/storage.js"))).replaceAllRecords([]));
+L0041 |   const worker = context.serviceWorkers().find((item) => item.url().startsWith("chrome-extension://")) || await context.waitForEvent("serviceworker");
+L0042 |   await context.route(/https?:\/\/(bank-fixture\.test|127\.0\.0\.1:8765|secure-fixture\.test)\//, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
+L0043 |   const getTabId = (url) => worker.evaluate(async (url) => (await chrome.tabs.query({})).find((tab) => tab.url === url).id, url);
+L0044 |   console.log(`Runtime: Chrome ${context.browser().version()}, real MV3 isolated worlds, disposable profile`);
+L0045 | 
+L0046 |   for (const fixture of fixtures) {
+L0047 |     const page = await context.newPage(); await page.goto(fixture.url);
+L0048 |     const tabId = await getTabId(fixture.url);
+L0049 |     const result = await controller.evaluate(async (tabId) => {
+L0050 |       const [{ result: capabilities }] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: () => ({ secure: isSecureContext, uuid: typeof crypto.randomUUID, randomValues: typeof crypto.getRandomValues }) });
+L0051 |       const { scanPage, fieldAction, checkTarget, pageChanges, inspectOptions } = await import(chrome.runtime.getURL("src/assistant/session.js"));
+L0052 |       const snapshot = await scanPage(tabId);
+L0053 |       const inspected = await inspectOptions(snapshot, snapshot.fields.find((item) => item.label === "学历"));
+L0054 |       const field = snapshot.fields.find((item) => item.label === "姓名");
+L0055 |       const filled = await fieldAction(snapshot, field, "fill", { operationId: crypto.randomUUID(), value: "Fixture Applicant" });
+L0056 |       const undone = await fieldAction(snapshot, field, "undo", { operationId: crypto.randomUUID(), value: filled.before, expected: filled.after });
+L0057 |       const changes = await pageChanges(snapshot);
+L0058 |       const next = await scanPage(tabId);
+L0059 |       let staleRejected = false; try { await checkTarget(snapshot); } catch { staleRejected = true; }
+L0060 |       return { capabilities, fields: snapshot.fields.length, fill: filled.status, undo: undone.status, changes, inspected: inspected.status, optionTexts: inspected.options.map((option) => option.text),
+L0061 |         token: snapshot.frames[0].token, scanId: snapshot.frames[0].scanId, nextToken: next.frames[0].token, nextScanId: next.frames[0].scanId, staleRejected, next };
+L0062 |     }, tabId);
+L0063 |     assert.equal(result.capabilities.secure, fixture.secure);
+L0064 |     assert.equal(result.capabilities.uuid, fixture.secure ? "function" : "undefined");
+L0065 |     assert.equal(result.capabilities.randomValues, "function");
+L0066 |     assert.equal(result.fields, 4); assert.equal(result.fill, "verified"); assert.equal(result.undo, "verified");
+L0067 |     assert.equal(result.inspected, "inspected"); assert.ok(result.optionTexts.includes("本科") && result.optionTexts.includes("硕士"));
+L0068 |     assert.equal(await page.locator("#degree").inputValue(), "");
+L0069 |     assert.equal(await page.locator("#name").inputValue(), "");
+L0070 |     assert.equal(result.changes.added, 0); assert.deepEqual(result.changes.changed, []);
+L0071 |     assert.equal(result.token, result.nextToken); assert.notEqual(result.scanId, result.nextScanId);
+L0072 |     assert.ok([result.token, result.scanId, result.nextScanId].every((id) => uuid.test(id))); assert.equal(result.staleRejected, true);
+L0073 |     await page.locator("#name").fill("Manual correction");
+L0074 |     const manual = await controller.evaluate(async (snapshot) => {
+L0075 |       const { fieldAction } = await import(chrome.runtime.getURL("src/assistant/session.js"));
+L0076 |       return fieldAction(snapshot, snapshot.fields.find((item) => item.label === "姓名"), "fill", { operationId: crypto.randomUUID(), value: "Another answer" });
+L0077 |     }, result.next);
+L0078 |     assert.equal(manual.code, "USER_EDITED"); assert.equal(await page.locator("#name").inputValue(), "Manual correction");
+L0079 |     passed++; console.log(`PASS ${fixture.url}: scan, UUID v4, fill/undo, changes, stale snapshot and manual-edit protection`);
+L0080 |     if (!fixture.secure) {
+L0081 |       await page.locator("#name").fill("");
+L0082 |       await worker.evaluate(async (tabId) => {
+L0083 |         const tab = await chrome.tabs.get(tabId);
+L0084 |         await chrome.storage.local.set({ "applicationTracker.profile": { fullNameZh: "Fixture Applicant" }, "applicationTracker.aiSettings": { enabled: false } });
+L0085 |         await chrome.storage.session.set({ [`applicationTracker.assistant.target.${tab.windowId}`]: tabId });
+L0086 |       }, tabId);
+L0087 |       const panel = await context.newPage();
+L0088 |       await panel.goto(`chrome-extension://${extensionId}/src/sidepanel/assistant.html`);
+L0089 |       await panel.locator("#prepare").click();
+L0090 |       await panel.waitForFunction(() => !document.getElementById("fill").hidden && !document.getElementById("fill").disabled);
+L0091 |       assert.equal(await panel.locator(".question").count(), 4);
+L0092 |       assert.equal(await panel.locator(".question").filter({ hasText: "姓名" }).locator("[data-answer]").inputValue(), "Fixture Applicant");
+L0093 |       assert.equal(await panel.locator("#allowPageAccess").isVisible(), false);
+L0094 |       assert.equal(await page.locator("#name").inputValue(), "");
+L0095 |       passed++; console.log("PASS real side panel prepares an HTTP preview without writing or asking for additional access");
+L0096 |       await panel.close();
+L0097 |     }
+L0098 |     await page.close();
+L0099 |   }
+L0100 | 
+L0101 |   for (const fault of ["init", "discover", "describe", "arbitrary-name"]) {
+L0102 |     const page = await context.newPage(); const url = `http://bank-fixture.test/${fault}?token=private-fixture-token`;
+L0103 |     await page.goto(url); const tabId = await getTabId(url);
+L0104 |     await controller.evaluate(async ({ tabId, fault }) => chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: (fault) => {
+L0105 |       const fail = () => { const error = new TypeError("private-field-value https://private.example/?token=private-fixture-token"); if (fault === "arbitrary-name") error.name = "private-fixture-token"; throw error; };
+L0106 |       if (fault === "init" || fault === "arbitrary-name") crypto.getRandomValues = fail;
+L0107 |       if (fault === "discover") document.querySelectorAll = fail;
+L0108 |       if (fault === "describe") Object.defineProperty(document.getElementById("name"), "value", { get: fail });
+L0109 |     }, args: [fault] }), { tabId, fault });
+L0110 |     const result = await controller.evaluate(async (tabId) => {
+L0111 |       const { pageBridge } = await import(chrome.runtime.getURL("src/assistant/pageBridge.js"));
+L0112 |       const { scanPage, checkTarget, pageChanges, fieldAction } = await import(chrome.runtime.getURL("src/assistant/session.js"));
+L0113 |       const [{ result: bridge, documentId }] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: pageBridge, args: [{ action: "scan" }] });
+L0114 |       let session; try { await scanPage(tabId); } catch (error) { session = { code: error.code, message: error.message }; }
+L0115 |       let initialization;
+L0116 |       if (bridge.stage === "init") {
+L0117 |         const snapshot = { tabId, url: (await chrome.tabs.get(tabId)).url, frames: [{ frameId: 0, documentId, token: "absent", scanId: "absent" }] };
+L0118 |         initialization = [];
+L0119 |         for (const action of ["ping", "changes", "fill", "undo", "inspect-options"]) {
+L0120 |           const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: pageBridge, args: [{ action }] });
+L0121 |           initialization.push({ action, code: result?.code, stage: result?.stage });
+L0122 |         }
+L0123 |         for (const action of ["ping", "changes", "fill"]) {
+L0124 |           try {
+L0125 |             if (action === "ping") await checkTarget(snapshot);
+L0126 |             else if (action === "changes") await pageChanges(snapshot);
+L0127 |             else await fieldAction(snapshot, { documentId }, "fill", { value: "must not be written" });
+L0128 |           } catch (error) { initialization.push({ client: action, code: error.code }); }
+L0129 |         }
+L0130 |       }
+L0131 |       return { bridge, session, ...(initialization ? { initialization } : {}) };
+L0132 |     }, tabId);
+L0133 |     assert.deepEqual(Object.keys(result.bridge).sort(), ["code", "errorName", "secureContext", "stage", "status"]);
+L0134 |     assert.equal(result.bridge.code, "BRIDGE_EXCEPTION"); assert.equal(result.bridge.stage, fault === "arbitrary-name" ? "init" : fault);
+L0135 |     assert.equal(result.bridge.errorName, fault === "arbitrary-name" ? "Error" : "TypeError"); assert.equal(result.bridge.secureContext, false);
+L0136 |     assert.equal(result.session.code, "BRIDGE_EXCEPTION"); assert.match(result.session.message, /非安全页面/);
+L0137 |     assert.ok(!/private-|https?:|stack|field-value/.test(JSON.stringify(result)));
+L0138 |     if (result.initialization) assert.ok(result.initialization.every((entry) => entry.code === "BRIDGE_EXCEPTION" && (!entry.action || entry.stage === "init")));
+L0139 |     passed++; console.log(`PASS scan ${fault} diagnostic reports fixed categories without raw page/error contents`);
+L0140 |     await page.close();
+L0141 |   }
+L0142 |   for (const kind of ["discover", "describe"]) {
+L0143 |     const page = await context.newPage(); const url = `http://bank-fixture.test/change-${kind}`;
+L0144 |     await page.goto(url); const tabId = await getTabId(url);
+L0145 |     const result = await controller.evaluate(async ({ tabId, kind }) => {
+L0146 |       const { scanPage, pageChanges } = await import(chrome.runtime.getURL("src/assistant/session.js"));
+L0147 |       const snapshot = await scanPage(tabId);
+L0148 |       await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: (kind) => {
+L0149 |         const fail = () => { throw new TypeError("private-field-value"); };
+L0150 |         if (kind === "discover") { const field = document.createElement("input"); field.getClientRects = fail; document.body.append(field); }
+L0151 |         else Object.defineProperty(document.getElementById("name"), "value", { get: fail });
+L0152 |       }, args: [kind] });
+L0153 |       try { await pageChanges(snapshot); return { unexpectedSuccess: true }; }
+L0154 |       catch (error) { return { code: error.code, message: error.message }; }
+L0155 |     }, { tabId, kind });
+L0156 |     assert.equal(result.code, "BRIDGE_EXCEPTION"); assert.match(result.message, kind === "discover" ? /控件收集/ : /字段描述/);
+L0157 |     assert.ok(!result.message.includes("private-field-value"));
+L0158 |     passed++; console.log(`PASS changes ${kind} faults retain safe diagnostics instead of a generic navigation error`);
+L0159 |     await page.close();
+L0160 |   }
+L0161 |   {
+L0162 |     const page = await context.newPage(); const url = "http://bank-fixture.test/busy-and-stale";
+L0163 |     await page.goto(url); const tabId = await getTabId(url);
+L0164 |     const result = await controller.evaluate(async (tabId) => {
+L0165 |       const { pageBridge } = await import(chrome.runtime.getURL("src/assistant/pageBridge.js"));
+L0166 |       const { scanPage, pageChanges } = await import(chrome.runtime.getURL("src/assistant/session.js"));
+L0167 |       const snapshot = await scanPage(tabId); const frame = snapshot.frames[0];
+L0168 |       await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: () => { globalThis.__applicationAssistantV2.busy = true; } });
+L0169 |       const codes = [];
+L0170 |       for (const request of [{ action: "scan" }, { action: "changes", token: frame.token, scanId: frame.scanId, url: snapshot.url }]) {
+L0171 |         const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: pageBridge, args: [request] }); codes.push(result?.code);
+L0172 |       }
+L0173 |       await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: () => { globalThis.__applicationAssistantV2.busy = false; } });
+L0174 |       frame.token = "old-token";
+L0175 |       try { await pageChanges(snapshot); } catch (error) { codes.push(error.code); }
+L0176 |       return codes;
+L0177 |     }, tabId);
+L0178 |     assert.deepEqual(result, ["BRIDGE_BUSY", "BRIDGE_BUSY", "SNAPSHOT_STALE"]);
+L0179 |     passed++; console.log("PASS expected busy and stale read-only states have explicit result codes"); await page.close();
+L0180 |   }
+L0181 |   console.log(`HTTP context MV3 cases passed: ${passed}`);
+L0182 | } finally {
+L0183 |   await context?.close();
+L0184 |   const target = path.resolve(temporary);
+L0185 |   if (path.dirname(target) === path.resolve(tmpdir()) && path.basename(target).startsWith("application-http-test-")) await rm(target, { recursive: true, force: true, maxRetries: 3 });
+L0186 | }
+
+========================================================================
+FILE: application-tracker-extension/scripts/job-info-browser-tests.mjs
+SHA256: 847a791d9b1c388cdb5416882e7b43a15b044ce039fb76f63f668f6b197daee8
+L0001 | // Job identification acceptance tests. Every response is a sanitized local
+L0002 | // fixture or fictional HTML; no request reaches a real recruitment website.
+L0003 | import assert from "node:assert/strict";
+L0004 | import { readFile } from "node:fs/promises";
+L0005 | import { createRequire } from "node:module";
+L0006 | import { homedir } from "node:os";
+L0007 | import path from "node:path";
+L0008 | import { collectJobSignals } from "../src/jobInfo/collectSignals.js";
+L0009 | import { extractJobInfo } from "../src/jobInfo/extractJobInfo.js";
+L0010 | 
+L0011 | const require = createRequire(import.meta.url);
+L0012 | let playwright;
+L0013 | try { playwright = require("playwright"); } catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
+L0014 | const root = path.resolve(import.meta.dirname, "..");
+L0015 | const browser = await playwright.chromium.launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : process.platform === "win32" ? { executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" } : {}) });
+L0016 | let passed = 0;
+L0017 | 
+L0018 | try {
+L0019 |   const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, serviceWorkers: "block" });
+L0020 |   const responses = new Map();
+L0021 |   await context.route("**/*", (route) => {
+L0022 |     const body = responses.get(route.request().url());
+L0023 |     return body !== undefined
+L0024 |       ? route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body })
+L0025 |       : route.abort();
+L0026 |   });
+L0027 |   const page = await context.newPage();
+L0028 |   async function fixture(html, url = "https://careers.example.test/job/fixture") {
+L0029 |     const requestUrl = new URL(url);
+L0030 |     requestUrl.hash = "";
+L0031 |     responses.set(requestUrl.href, html);
+L0032 |     await page.goto(url, { waitUntil: "domcontentloaded" });
+L0033 |   }
+L0034 |   // Passing the function itself deliberately exercises Chrome-style function
+L0035 |   // serialization: any references to module-local helpers fail in the page.
+L0036 |   const collect = () => page.evaluate(collectJobSignals);
+L0037 |   async function check(name, fn) { await fn(); passed++; console.log(`PASS ${name}`); }
+L0038 |   const fields = ({ company, role, base }) => ({ company, role, base });
+L0039 |   const documentHtml = (body, head = "") => `<!doctype html><html><head><meta charset="utf-8"><title>Fixture</title>${head}</head><body>${body}</body></html>`;
+L0040 |   const posting = { "@type": "JobPosting", title: "财务实习生", hiringOrganization: { name: "示例科技有限公司" }, jobLocation: { address: { addressLocality: "深圳" } } };
+L0041 |   const jsonLd = (value) => `<script type="application/ld+json">${JSON.stringify(value)}</script>`;
+L0042 | 
+L0043 |   for (const { file, url, company } of [
+L0044 |     { file: "huarun-runjob.html", url: "https://runjob.crc.com.cn/application/fixture", company: "华润集团" },
+L0045 |     { file: "chinahr-applyjob.html", url: "https://applyjob.chinahr.com/application/fixture" },
+L0046 |     { file: "wintalent-crc.html", url: "https://crc.wintalent.cn/application/fixture" }
+L0047 |   ]) {
+L0048 |     await check(`job identification on sanitized ${file}`, async () => {
+L0049 |       await fixture(await readFile(path.join(root, "test/fixtures/real-pages", file), "utf8"), url);
+L0050 |       const info = extractJobInfo(await collect());
+L0051 |       if (company) assert.equal(info.company, company);
+L0052 |       assert.equal(info.role, "", "Application form names must never be identified as job roles");
+L0053 |       assert.ok(!["填写简历", "简历填写"].includes(info.company));
+L0054 |     });
+L0055 |   }
+L0056 | 
+L0057 |   for (const [name, data] of [
+L0058 |     ["single object", posting],
+L0059 |     ["top-level array", [{ "@type": "WebSite", name: "Example" }, posting]],
+L0060 |     ["nested @graph", { "@context": "https://schema.org", "@graph": [{ "@type": "Organization" }, { "@graph": [posting] }] }]
+L0061 |   ]) {
+L0062 |     await check(`serialized collector reads JSON-LD ${name}`, async () => {
+L0063 |       await fixture(documentHtml("<h1>页面上的另一个职位</h1>", '<script type="application/ld+json">{invalid</script>' + jsonLd(data)));
+L0064 |       const info = extractJobInfo(await collect());
+L0065 |       assert.deepEqual(fields(info), { company: "示例科技有限公司", role: "财务实习生", base: "深圳" });
+L0066 |       assert.deepEqual(info.source, { company: "结构化数据", role: "结构化数据", base: "结构化数据" });
+L0067 |       assert.deepEqual(info.confidence, { company: "high", role: "high", base: "high" });
+L0068 |     });
+L0069 |   }
+L0070 | 
+L0071 |   await check("JSON-LD handles type and jobLocation arrays", async () => {
+L0072 |     await fixture(documentHtml("", jsonLd({ ...posting, "@type": ["Thing", "JobPosting"], jobLocation: [
+L0073 |       { address: { addressRegion: "广东", addressLocality: "深圳" } },
+L0074 |       { address: { addressRegion: "香港", addressLocality: "香港" } }
+L0075 |     ] })));
+L0076 |     const info = extractJobInfo(await collect());
+L0077 |     assert.deepEqual(fields(info), { company: "示例科技有限公司", role: "财务实习生", base: "广东 深圳 / 香港" });
+L0078 |   });
+L0079 | 
+L0080 |   await check("explicit labels beat meta and nearby text is collected", async () => {
+L0081 |     await fixture(documentHtml('<div>公司名称：星海科技有限公司</div><dl><dt>岗位名称</dt><dd>审计助理</dd></dl><div><span>工作地点</span></div><p>深圳</p>', '<meta property="og:title" content="Graduate Analyst | Other Bank Careers"><meta property="og:site_name" content="Other Bank">'));
+L0082 |     const info = extractJobInfo(await collect());
+L0083 |     assert.deepEqual(fields(info), { company: "星海科技有限公司", role: "审计助理", base: "深圳" });
+L0084 |     assert.deepEqual(info.source, { company: "页面标签", role: "页面标签", base: "页面标签" });
+L0085 |   });
+L0086 | 
+L0087 |   await check("visible headings and metadata identify a generic job page", async () => {
+L0088 |     await fixture(documentHtml('<h1>Graduate Analyst</h1><h2 hidden>PRIVATE_HIDDEN_HEADING</h2><div style="display:none"><h1>PRIVATE_HIDDEN_PARENT</h1></div>', '<meta property="og:site_name" content="Fictional Bank"><meta name="twitter:title" content="Graduate Analyst | Fictional Bank Careers">'));
+L0089 |     const signals = await collect();
+L0090 |     const info = extractJobInfo(signals);
+L0091 |     assert.deepEqual(fields(info), { company: "Fictional Bank", role: "Graduate Analyst", base: "" });
+L0092 |     assert.equal(info.confidence.company, "medium");
+L0093 |     assert.equal(info.confidence.role, "medium");
+L0094 |     assert.equal(JSON.stringify(signals).includes("PRIVATE_HIDDEN"), false);
+L0095 |   });
+L0096 | 
+L0097 |   await check("collection never reads input values or includes form and editable answers", async () => {
+L0098 |     await fixture(documentHtml(`
+L0099 |       <h1>Graduate Analyst</h1><div class="company-name">Fictional Bank</div>
+L0100 |       <input id="outside-input" value="PRIVATE_INPUT_VALUE">
+L0101 |       <textarea class="job-title">PRIVATE_TEXTAREA_ANSWER</textarea>
+L0102 |       <div contenteditable="true" class="company-name">PRIVATE_EDITABLE_ANSWER<h2>PRIVATE_EDITABLE_HEADING</h2></div>
+L0103 |       <div role="textbox"><h2>PRIVATE_TEXTBOX_HEADING</h2></div>
+L0104 |       <div class="logo" contenteditable="true"><img alt="PRIVATE_EDITABLE_LOGO" width="100" height="20"></div>
+L0105 |       <form><h2>PRIVATE_FORM_HEADING</h2><div>公司名称：PRIVATE_FORM_COMPANY</div><div class="job-title">PRIVATE_FORM_ROLE</div><p>PRIVATE_SAVED_ANSWER</p><label>姓名<input value="PRIVATE_FORM_INPUT"></label></form>
+L0106 |       <div role="form"><div class="company-name">PRIVATE_ROLE_FORM_COMPANY</div></div>
+L0107 |       <div class="ant-form-item"><div class="company-name">PRIVATE_COMPONENT_COMPANY</div><input></div>
+L0108 |       <div class="job-title">PRIVATE_CONTAINER_TEXT<input value="PRIVATE_CONTAINER_INPUT"></div>
+L0109 |     `), "https://careers.example.test/job/privacy?answer=PRIVATE_QUERY_VALUE#PRIVATE_HASH_VALUE");
+L0110 |     await page.evaluate(() => {
+L0111 |       for (const element of document.querySelectorAll("input,textarea")) {
+L0112 |         Object.defineProperty(element, "value", { get() { throw new Error("Job collection read a private input value"); } });
+L0113 |       }
+L0114 |     });
+L0115 |     const signals = await collect();
+L0116 |     assert.equal(JSON.stringify(signals).includes("PRIVATE_"), false, "Job signals must exclude personal answers and URL query/hash data");
+L0117 |     assert.equal(signals.hostname, "careers.example.test");
+L0118 |     assert.equal(signals.pathname, "/job/privacy");
+L0119 |     assert.deepEqual(fields(extractJobInfo(signals)), { company: "Fictional Bank", role: "Graduate Analyst", base: "" });
+L0120 |   });
+L0121 | 
+L0122 |   await check("CTgoodjobs keeps its role, company and location adapter", async () => {
+L0123 |     await fixture(documentHtml('<h1>Finance Intern</h1><div class="company"><a>Fictional Capital Limited</a></div><div class="job-location">Hong Kong</div>'), "https://www.ctgoodjobs.hk/job/fictional-role");
+L0124 |     const info = extractJobInfo(await collect());
+L0125 |     assert.deepEqual(fields(info), { company: "Fictional Capital Limited", role: "Finance Intern", base: "Hong Kong" });
+L0126 |     assert.deepEqual(info.confidence, { company: "high", role: "high", base: "high" });
+L0127 |   });
+L0128 | 
+L0129 |   await check("CTgoodjobs keeps the company next to the job heading fallback", async () => {
+L0130 |     await fixture(documentHtml('<section><h1>Finance Intern</h1><p>Fictional Capital Limited</p></section>'), "https://www.ctgoodjobs.hk/job/fictional-nearby");
+L0131 |     const info = extractJobInfo(await collect());
+L0132 |     assert.equal(info.company, "Fictional Capital Limited");
+L0133 |     assert.equal(info.source.company, "页面标签");
+L0134 |   });
+L0135 | 
+L0136 |   await check("JobsDB keeps data-automation selectors", async () => {
+L0137 |     await fixture(documentHtml('<div data-automation="job-detail-title">Graduate Analyst</div><a data-automation="advertiser-name">Fictional Bank Limited</a><span data-automation="job-detail-location">Hong Kong</span>'), "https://hk.jobsdb.com/job/fictional-role");
+L0138 |     const info = extractJobInfo(await collect());
+L0139 |     assert.deepEqual(fields(info), { company: "Fictional Bank Limited", role: "Graduate Analyst", base: "Hong Kong" });
+L0140 |     assert.deepEqual(info.confidence, { company: "high", role: "high", base: "high" });
+L0141 |   });
+L0142 | 
+L0143 |   await check("Moka keeps explicit job page selectors", async () => {
+L0144 |     await fixture(documentHtml('<div class="companyName">星海科技有限公司</div><h1 class="jobTitle">财务实习生</h1><span class="workLocation">上海</span>'), "https://app.mokahr.com/campus-recruitment/fictional/job");
+L0145 |     const info = extractJobInfo(await collect());
+L0146 |     assert.deepEqual(fields(info), { company: "星海科技有限公司", role: "财务实习生", base: "上海" });
+L0147 |     assert.deepEqual(info.confidence, { company: "high", role: "high", base: "high" });
+L0148 |   });
+L0149 | 
+L0150 |   await check("Moka application wishes take priority over generic campus headings", async () => {
+L0151 |     await fixture(documentHtml('<div class="companyName">星海科技有限公司</div><h1>投递记录</h1><div class="jobTitle">校园</div><article><span>第 1 志愿</span><strong>2027届-财务专员（上海）</strong><p>状态：投递成功</p></article>'), "https://app.mokahr.com/candidate/fictional/applications");
+L0152 |     const info = extractJobInfo(await collect());
+L0153 |     assert.deepEqual(fields(info), { company: "星海科技有限公司", role: "2027届-财务专员（上海）", base: "" });
+L0154 |     assert.equal(info.confidence.role, "high");
+L0155 |   });
+L0156 | 
+L0157 |   console.log(`Job information browser cases passed: ${passed}`);
+L0158 | } finally {
+L0159 |   await browser.close();
+L0160 | }
+
+========================================================================
+FILE: application-tracker-extension/scripts/real-page-tests.mjs
+SHA256: c8b2e5f986bc3240d4560c22375c5eaf0dd094dac4849e9dc982769f8393e30f
+L0001 | // Real-page scan acceptance test. Loads sanitized copies of real application forms
+L0002 | // (test/fixtures/real-pages/*.html), runs pageBridge "scan", and scores the result
+L0003 | // against the hand-checked answers in *.expected.json.
+L0004 | //   node scripts/real-page-tests.mjs            -> fails (exit 1) below the thresholds
+L0005 | //   node scripts/real-page-tests.mjs --report   -> prints the report only
+L0006 | import { createServer } from "node:http";
+L0007 | import { readFile, readdir } from "node:fs/promises";
+L0008 | import { createRequire } from "node:module";
+L0009 | import { homedir } from "node:os";
+L0010 | import path from "node:path";
+L0011 | import { pageBridge } from "../src/assistant/pageBridge.js";
+L0012 | 
+L0013 | const require = createRequire(import.meta.url);
+L0014 | let playwright;
+L0015 | try { playwright = require("playwright"); } catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
+L0016 | 
+L0017 | const root = path.resolve(import.meta.dirname, "..");
+L0018 | const dir = path.join(root, "test/fixtures/real-pages");
+L0019 | const reportOnly = process.argv.includes("--report");
+L0020 | const THRESHOLDS = { questionText: 0.95, section: 0.9, repeats: 1, controls: 0.9 };
+L0021 | 
+L0022 | const server = createServer(async (req, res) => {
+L0023 |   const name = decodeURIComponent(new URL(req.url, "http://localhost").pathname).slice(1);
+L0024 |   if (!/^[\w.-]+\.html$/.test(name)) { res.writeHead(404).end(); return; }
+L0025 |   try { res.setHeader("Content-Type", "text/html; charset=utf-8"); res.end(await readFile(path.join(dir, name))); } catch { res.writeHead(404).end(); }
+L0026 | });
+L0027 | await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+L0028 | const origin = `http://127.0.0.1:${server.address().port}`;
+L0029 | const browser = await playwright.chromium.launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : process.platform === "win32" ? { executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" } : {}) });
+L0030 | const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+L0031 | await context.route("**/*", (route) => route.request().url().startsWith(origin) ? route.continue() : route.abort());
+L0032 | const page = await context.newPage();
+L0033 | 
+L0034 | const norm = (v) => String(v ?? "").normalize("NFKC").replace(/[\s*＊:：]/g, "").toLowerCase();
+L0035 | const GENERIC = /^(请输入|请选择|请填写|请选择日期|选择日期|未命名问题|pleaseenter|pleaseselect|select|choose)$/;
+L0036 | const sameSection = (a, b) => { const x = norm(a), y = norm(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+L0037 | const CONTROL_OK = {
+L0038 |   text: (f) => ["text"].includes(f.kind),
+L0039 |   textarea: (f) => f.kind === "textarea",
+L0040 |   select: (f) => ["select", "custom-select"].includes(f.kind),
+L0041 |   "select-2level": (f) => ["select", "custom-select"].includes(f.kind),
+L0042 |   "select+text": (f) => ["select", "custom-select", "text"].includes(f.kind),
+L0043 |   date: (f) => f.kind === "date" || /date|picker|my97/i.test(f.adapter || ""),
+L0044 |   "date-range": (f) => f.kind === "date" || /date|picker|my97/i.test(f.adapter || ""),
+L0045 |   cascader: (f) => f.kind === "cascader" || /cascader/i.test(f.adapter || ""),
+L0046 |   radio: (f) => f.kind === "radio",
+L0047 |   checkbox: (f) => ["checkboxes", "checkbox"].includes(f.kind),
+L0048 |   "popup-chooser": (f) => !f.supported ? !!f.reason : !!f.adapter
+L0049 | };
+L0050 | let failed = false;
+L0051 | const files = (await readdir(dir)).filter((f) => f.endsWith(".expected.json")).sort();
+L0052 | for (const file of files) {
+L0053 |   const expected = JSON.parse(await readFile(path.join(dir, file), "utf8"));
+L0054 |   await page.goto(`${origin}/${expected.fixture}`);
+L0055 |   const scan = await page.evaluate(pageBridge, { action: "scan" });
+L0056 |   const fields = [...scan.fields].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+L0057 |   const questions = expected.questions.filter((q) => !["none", "file"].includes(q.control));
+L0058 |   const count = (list, key) => list.reduce((m, x) => m.set(key(x), (m.get(key(x)) || 0) + 1), new Map());
+L0059 |   const expText = count(questions, (q) => norm(q.question));
+L0060 |   const gotText = count(fields, (f) => norm(f.question || f.label));
+L0061 |   let textHit = 0; for (const [k, n] of expText) textHit += Math.min(n, gotText.get(k) || 0);
+L0062 |   let sectionHit = 0; const missed = [];
+L0063 |   const expSection = count(questions, (q) => `${q.section}\u0000${norm(q.question)}`);
+L0064 |   for (const [key, n] of expSection) {
+L0065 |     const [section, q] = key.split("\u0000");
+L0066 |     const got = fields.filter((f) => norm(f.question || f.label) === q && sameSection(f.section || f.group, section)).length;
+L0067 |     sectionHit += Math.min(n, got);
+L0068 |     if (got < n) missed.push(`${section} / ${q}`);
+L0069 |   }
+L0070 |   let repeatTotal = 0, repeatHit = 0;
+L0071 |   for (const [key, n] of expSection) {
+L0072 |     if (n < 2) continue;
+L0073 |     repeatTotal++;
+L0074 |     const [section, q] = key.split("\u0000");
+L0075 |     const groups = new Set(fields.filter((f) => norm(f.question || f.label) === q && sameSection(f.section || f.group, section)).map((f) => f.groupIndex ?? f.groupId));
+L0076 |     if (groups.size >= n) repeatHit++;
+L0077 |   }
+L0078 |   let controlTotal = 0, controlHit = 0; const badControls = [];
+L0079 |   for (const q of questions) {
+L0080 |     const check = CONTROL_OK[q.control];
+L0081 |     if (!check) continue;
+L0082 |     controlTotal++;
+L0083 |     // Control type is scored on the question text alone, so a section miss is not counted twice.
+L0084 |     const sameText = fields.filter((f) => norm(f.question || f.label) === norm(q.question));
+L0085 |     const inSection = sameText.filter((f) => sameSection(f.section || f.group, q.section));
+L0086 |     const candidates = inSection.length ? inSection : sameText;
+L0087 |     const ok = candidates.some((f) => check(f) && (q.control === "popup-chooser" || f.supported));
+L0088 |     if (ok) controlHit++; else badControls.push(`${q.section} / ${q.question} (${q.control})`);
+L0089 |   }
+L0090 |   const generic = fields.filter((f) => GENERIC.test(norm(f.question || f.label))).length;
+L0091 |   const ratio = (a, b) => (b ? a / b : 1);
+L0092 |   const result = { questionText: ratio(textHit, questions.length), section: ratio(sectionHit, questions.length), repeats: ratio(repeatHit, repeatTotal), controls: ratio(controlHit, controlTotal) };
+L0093 |   const pct = (x) => `${Math.round(x * 100)}%`;
+L0094 |   console.log(`\n${expected.fixture}  (${questions.length} 道可填的题, 扫描到 ${fields.length} 个字段, 题目是占位文字的 ${generic} 个)`);
+L0095 |   for (const [k, v] of Object.entries(result)) {
+L0096 |     const pass = v >= THRESHOLDS[k];
+L0097 |     if (!pass) failed = true;
+L0098 |     console.log(`  ${pass ? "PASS" : "FAIL"}  ${k.padEnd(12)} ${pct(v).padStart(4)}  (要求 ≥ ${pct(THRESHOLDS[k])})`);
+L0099 |   }
+L0100 |   if (missed.length) console.log(`  未对上的题（前 10 个）：${missed.slice(0, 10).join("；")}`);
+L0101 |   if (badControls.length) console.log(`  控件类型不对或不可填（前 10 个）：${badControls.slice(0, 10).join("；")}`);
+L0102 | }
+L0103 | await browser.close();
+L0104 | server.close();
+L0105 | if (failed && !reportOnly) { console.error("\n真实页面扫描未达标"); process.exit(1); }
+
+========================================================================
+FILE: application-tracker-extension/scripts/sanitize-real-page.mjs
+SHA256: 0180363effb947192564fd7c3d5c284bea88db6aac81b5715f20fa0a91268cef
+L0001 | // Make a test copy of a saved application page with personal data removed.
+L0002 | // Usage: node scripts/sanitize-real-page.mjs <saved-page.html> <slug> [--scrub "词1,词2"]
+L0003 | // Output: test/fixtures/real-pages/<slug>.html   (scripts, links, values, photos and tokens removed)
+L0004 | // The run fails if anything that looks like a phone number, email, ID number or filled value is left.
+L0005 | import { readFile, writeFile, mkdir } from "node:fs/promises";
+L0006 | import { createRequire } from "node:module";
+L0007 | import { homedir } from "node:os";
+L0008 | import path from "node:path";
+L0009 | 
+L0010 | const require = createRequire(import.meta.url);
+L0011 | let playwright;
+L0012 | try { playwright = require("playwright"); } catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
+L0013 | const [input, slug] = process.argv.slice(2);
+L0014 | if (!input || !/^[\w-]+$/.test(slug || "")) { console.error("用法: node scripts/sanitize-real-page.mjs <保存的网页.html> <英文短名>"); process.exit(2); }
+L0015 | const scrubIndex = process.argv.indexOf("--scrub");
+L0016 | const extraWords = scrubIndex > 0 ? String(process.argv[scrubIndex + 1] || "").split(/[,，]/).map((w) => w.trim()).filter(Boolean) : [];
+L0017 | const root = path.resolve(import.meta.dirname, "..");
+L0018 | const outDir = path.join(root, "test/fixtures/real-pages");
+L0019 | const raw = (await readFile(input, "utf8")).replace(/<script\b[\s\S]*?<\/script>/gi, "").replace(/<script\b[^>]*\/>/gi, "");
+L0020 | 
+L0021 | const browser = await playwright.chromium.launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : process.platform === "win32" ? { executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" } : {}) });
+L0022 | const context = await browser.newContext();
+L0023 | await context.route("**/*", (route) => route.abort());
+L0024 | const page = await context.newPage();
+L0025 | await page.setContent(raw, { waitUntil: "domcontentloaded" });
+L0026 | const result = await page.evaluate((extra) => {
+L0027 |   const PHONE = /(?<!\d)(1[3-9]\d)\d{8}(?!\d)/g, MAIL = /[\w.+-]+@[\w-]+\.[\w.]+/g, IDNO = /(?<!\d)\d{17}[\dXx](?!\d)/g;
+L0028 |   const TEXT_TYPES = new Set(["text", "", "search", "tel", "email", "number", "date", "month", "url", "password", "hidden"]);
+L0029 |   const scrub = (t) => { let v = t.replace(PHONE, "$100000000").replace(MAIL, "user@example.com").replace(IDNO, "000000000000000000"); for (const w of extra) v = v.split(w).join("※"); return v; };
+L0030 |   const walker = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT); const comments = []; while (walker.nextNode()) comments.push(walker.currentNode); comments.forEach((c) => c.remove());
+L0031 |   document.querySelectorAll("script, noscript, link, base, iframe, object, embed").forEach((n) => n.remove());
+L0032 |   document.querySelectorAll("meta").forEach((m) => { if (!m.hasAttribute("charset")) m.remove(); });
+L0033 |   const meta = document.createElement("meta"); meta.setAttribute("charset", "utf-8"); document.head.prepend(meta);
+L0034 |   let removed = 0;
+L0035 |   for (const i of document.querySelectorAll("input")) {
+L0036 |     if (TEXT_TYPES.has((i.getAttribute("type") || "text").toLowerCase()) && i.hasAttribute("value")) { if (i.getAttribute("value").trim()) removed++; i.removeAttribute("value"); }
+L0037 |     i.removeAttribute("checked");
+L0038 |   }
+L0039 |   document.querySelectorAll("option[selected]").forEach((o) => o.removeAttribute("selected"));
+L0040 |   document.querySelectorAll("textarea").forEach((t) => { if (t.textContent.trim()) removed++; t.textContent = ""; });
+L0041 |   document.querySelectorAll(".ant-select-selection-selected-value, .ant-select-selection-item").forEach((n) => { removed++; n.remove(); });
+L0042 |   document.querySelectorAll(".ant-select-selection__placeholder, .ant-select-selection-placeholder").forEach((n) => n.removeAttribute("style"));
+L0043 |   document.querySelectorAll(".ant-cascader-picker-label").forEach((n) => { if (n.textContent.trim()) removed++; n.textContent = ""; });
+L0044 |   document.querySelectorAll(".ant-cascader-input").forEach((n) => { if (!n.getAttribute("placeholder")) n.setAttribute("placeholder", "请选择"); });
+L0045 |   document.querySelectorAll("[class*='-checked'], .is-checked").forEach((n) => n.classList.remove(...[...n.classList].filter((c) => c.endsWith("-checked") || c === "is-checked")));
+L0046 |   document.querySelectorAll("img").forEach((n) => ["src", "srcset", "data-src"].forEach((a) => n.removeAttribute(a)));
+L0047 |   document.querySelectorAll("a[href]").forEach((n) => n.setAttribute("href", "#"));
+L0048 |   for (const el of document.querySelectorAll("*")) {
+L0049 |     for (const { name, value } of [...el.attributes]) {
+L0050 |       if ((name === "title" || name === "data-value") && el.closest(".ant-select, .ant-cascader-picker")) { el.removeAttribute(name); continue; }
+L0051 |       if (name.startsWith("data-") && /\d{8,}/.test(value)) { el.removeAttribute(name); continue; }
+L0052 |       if (name === "style" && /url\(/.test(value)) { el.setAttribute(name, value.replace(/url\([^)]*\)/g, "none")); continue; }
+L0053 |       const next = scrub(value).replace(/((?:https?:)?\/\/[^"'\s>?]+)\?[^"'\s>)]*/g, "$1"); // drop URL query strings (tokens, ids)
+L0054 |       if (next !== value) el.setAttribute(name, next);
+L0055 |     }
+L0056 |   }
+L0057 |   const texts = document.createTreeWalker(document.body || document, NodeFilter.SHOW_TEXT);
+L0058 |   while (texts.nextNode()) { const n = texts.currentNode; const next = scrub(n.nodeValue); if (next !== n.nodeValue) n.nodeValue = next; }
+L0059 |   const html = "<!doctype html>\n<!-- 已清除个人信息、脚本和外链，仅保留页面结构，用于扫描测试 -->\n" + document.documentElement.outerHTML;
+L0060 |   const left = { phone: (html.replace(/00000000/g, "").match(PHONE) || []).length, email: (html.match(MAIL) || []).filter((m) => m !== "user@example.com").length, id: (html.match(IDNO) || []).filter((m) => !/^0+$/.test(m)).length, words: extra.filter((w) => html.includes(w)).length,
+L0061 |     values: [...document.querySelectorAll("input")].filter((i) => TEXT_TYPES.has((i.getAttribute("type") || "text").toLowerCase()) && i.getAttribute("value")).length };
+L0062 |   return { html, removed, left };
+L0063 | }, extraWords);
+L0064 | await browser.close();
+L0065 | await mkdir(outDir, { recursive: true });
+L0066 | const out = path.join(outDir, `${slug}.html`);
+L0067 | await writeFile(out, result.html, "utf8");
+L0068 | console.log(`已写入 ${path.relative(root, out)}，清除填写值 ${result.removed} 处`);
+L0069 | const leftovers = Object.entries(result.left).filter(([, n]) => n > 0);
+L0070 | if (leftovers.length) { console.error("仍有疑似个人信息，请人工检查：", Object.fromEntries(leftovers)); process.exit(1); }
+L0071 | console.log("检查通过：没有发现手机号、邮箱、证件号或已填写的值。下一步请为它手写 <slug>.expected.json");
+
+========================================================================
+FILE: application-tracker-extension/scripts/scan-context-browser-tests.mjs
+SHA256: d92343e38f93c22fa1a46d80de91e9abaea4861bfad3600d12a366c08074af0b
+L0001 | // Isolated synthetic regressions for question boundaries, context and consent.
+L0002 | // BRIDGE_SOURCE can point to an older snapshot to reproduce the pre-fix behavior.
+L0003 | import assert from "node:assert/strict";
+L0004 | import { createServer } from "node:http";
+L0005 | import { createRequire } from "node:module";
+L0006 | import { homedir } from "node:os";
+L0007 | import path from "node:path";
+L0008 | import { pathToFileURL } from "node:url";
+L0009 | import { pageFacts, preparePlan } from "../src/assistant/planner.js";
+L0010 | 
+L0011 | const source = process.env.BRIDGE_SOURCE || path.resolve(import.meta.dirname, "../src/assistant/pageBridge.js");
+L0012 | const { pageBridge } = await import(pathToFileURL(path.resolve(source)).href);
+L0013 | const require = createRequire(import.meta.url);
+L0014 | let playwright;
+L0015 | try { playwright = require("playwright"); }
+L0016 | catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
+L0017 | const server = createServer((_req, res) => {
+L0018 |   res.setHeader("Content-Type", "text/html; charset=utf-8");
+L0019 |   res.end('<!doctype html><html><head><title>Scan context fixture</title><style>[data-option]{display:inline-block;margin:8px;padding:8px;cursor:pointer}.form-row{display:flex;gap:16px}[role="combobox"]{min-height:28px;min-width:180px} [role="option"]{padding:6px}</style></head><body><main id="fixture"></main></body></html>');
+L0020 | });
+L0021 | await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+L0022 | const browser = await playwright.chromium.launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : process.platform === "win32" ? { executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" } : {}) });
+L0023 | const page = await browser.newPage();
+L0024 | const origin = `http://127.0.0.1:${server.address().port}`;
+L0025 | const failures = [];
+L0026 | let passed = 0;
+L0027 | const only = process.env.SCAN_CASES?.split(",");
+L0028 | async function check(code, name, fn) {
+L0029 |   if (only && !only.includes(code)) return;
+L0030 |   try { await fn(); passed++; console.log(`PASS ${code}: ${name}`); }
+L0031 |   catch (error) { failures.push(`${code}: ${name}`); console.log(`FAIL ${code}: ${name}: ${error.message}`); }
+L0032 | }
+L0033 | async function fixture(html) {
+L0034 |   await page.goto(origin);
+L0035 |   await page.locator("#fixture").evaluate((node, html) => { node.innerHTML = html; }, html);
+L0036 |   return page.evaluate(pageBridge, { action: "scan" });
+L0037 | }
+L0038 | const group = (question, options = ["男", "女"], attr = "") => `<fieldset ${attr}><legend>${question}</legend><div role="radiogroup">${options.map((label) => `<div data-option role="radio" aria-checked="false"><span>${label}</span></div>`).join("")}</div></fieldset>`;
+L0039 | const nativeGroup = (question, options = ["男", "女"]) => `<fieldset><legend>${question}</legend><div role="radiogroup">${options.map((label, index) => `<label><input type="radio" name="native-fixture" value="${index}">${label}</label>`).join("")}</div></fieldset>`;
+L0040 | const inspect = (snapshot, field) => page.evaluate(pageBridge, { action: "inspect-options", token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url, fieldId: field.fieldId });
+L0041 | try {
+L0042 |   await check("A", "fieldset legend names a role choice nested in a group", async () => {
+L0043 |     const snapshot = await fixture(group("性别"));
+L0044 |     assert.equal(snapshot.fields.length, 1);
+L0045 |     assert.equal(snapshot.fields[0].label, "性别");
+L0046 |     assert.equal(snapshot.fields[0].supported, true);
+L0047 |   });
+L0048 |   await check("A", "native radios use the outer legend rather than an option label", async () => {
+L0049 |     const snapshot = await fixture(nativeGroup("性别"));
+L0050 |     assert.equal(snapshot.fields.length, 1);
+L0051 |     assert.equal(snapshot.fields[0].label, "性别");
+L0052 |     assert.equal(snapshot.fields[0].supported, true);
+L0053 |   });
+L0054 |   await check("A", "submit buttons before a privacy group cannot disguise consent", async () => {
+L0055 |     const snapshot = await fixture('<form><div><button>提交</button><button>继续</button></div>' + group("同意隐私条款", ["同意", "不同意"]) + '</form>');
+L0056 |     assert.equal(snapshot.fields.length, 1);
+L0057 |     assert.equal(snapshot.fields[0].label, "同意隐私条款");
+L0058 |     assert.equal(snapshot.fields[0].supported, false);
+L0059 |   });
+L0060 |   await check("A", "explicit generic ARIA question cannot hide agreement options", async () => {
+L0061 |     const snapshot = await fixture('<div role="radiogroup" aria-label="条款选择"><div data-option role="radio" aria-checked="false">I agree</div><div data-option role="radio" aria-checked="false">I disagree</div></div>');
+L0062 |     assert.equal(snapshot.fields.length, 1);
+L0063 |     assert.equal(snapshot.fields[0].supported, false, JSON.stringify(snapshot.fields[0]));
+L0064 |   });
+L0065 |   await check("A", "acceptance of terms is manual for a single native checkbox", async () => {
+L0066 |     const snapshot = await fixture('<label><input type="checkbox">我已阅读并接受使用条款</label>');
+L0067 |     assert.equal(snapshot.fields.length, 1);
+L0068 |     assert.equal(snapshot.fields[0].supported, false, JSON.stringify(snapshot.fields[0]));
+L0069 |   });
+L0070 |   await check("A", "an education fieldset with several questions lends no question legend", async () => {
+L0071 |     const snapshot = await fixture('<fieldset><legend>教育经历</legend><label>学校名称<input id="school"></label><div role="radiogroup"><div data-option role="radio" aria-checked="false">本科</div><div data-option role="radio" aria-checked="false">硕士</div></div></fieldset>');
+L0072 |     const choice = snapshot.fields.find((field) => field.kind === "choice");
+L0073 |     assert.ok(choice);
+L0074 |     assert.notEqual(choice.label, "教育经历");
+L0075 |   });
+L0076 |   await check("A", "a broad ARIA education fieldset is not the question of a nested choice", async () => {
+L0077 |     const snapshot = await fixture('<fieldset aria-label="教育经历"><legend>教育经历</legend><label>学校名称<input id="school"></label><div role="radiogroup"><div data-option role="radio" aria-checked="false">本科</div><div data-option role="radio" aria-checked="false">硕士</div></div></fieldset>');
+L0078 |     const choice = snapshot.fields.find((field) => field.kind === "choice");
+L0079 |     assert.ok(choice);
+L0080 |     assert.notEqual(choice.label, "教育经历");
+L0081 |   });
+L0082 |   await check("I", "one form can contain several independently named sections", async () => {
+L0083 |     const snapshot = await fixture('<form><h2>基本信息</h2><label>姓名<input id="name"></label><h2>教育经历</h2><label>学校名称<input id="school"></label></form>');
+L0084 |     assert.deepEqual(snapshot.fields.map((field) => field.section), ["基本信息", "教育经历"]);
+L0085 |     assert.equal(snapshot.fields[0].entityHint, "self");
+L0086 |     assert.equal(snapshot.fields[1].entityHint, "education");
+L0087 |   });
+L0088 |   await check("J", "two different rows inside one education block stay in one group", async () => {
+L0089 |     const snapshot = await fixture('<fieldset><legend>教育经历</legend><div class="form-row"><label>学校名称<input></label><label>专业<input></label></div><div class="form-row"><label>学历<input></label><label>毕业时间<input></label></div></fieldset>');
+L0090 |     assert.equal(snapshot.fields.length, 4);
+L0091 |     assert.equal(new Set(snapshot.fields.map((field) => field.groupId)).size, 1, JSON.stringify(snapshot.fields.map(({ label, groupId, groupIndex }) => ({ label, groupId, groupIndex }))));
+L0092 |     assert.deepEqual(snapshot.fields.map((field) => field.groupIndex), [1, 1, 1, 1]);
+L0093 |   });
+L0094 |   await check("J", "two repeated education blocks retain distinct instance indices", async () => {
+L0095 |     const item = '<div class="education-item"><label>学校名称<input></label><label>专业<input></label><label>学历<input></label></div>';
+L0096 |     const snapshot = await fixture(`<section><h2>教育经历</h2>${item}${item}</section>`);
+L0097 |     assert.equal(snapshot.fields.length, 6);
+L0098 |     assert.deepEqual(snapshot.fields.map((field) => field.groupIndex), [1, 1, 1, 2, 2, 2]);
+L0099 |     assert.equal(new Set(snapshot.fields.map((field) => field.groupId)).size, 2);
+L0100 |   });
+L0101 |   await check("P", "a clearly named adjustment preference is a business question", async () => {
+L0102 |     const snapshot = await fixture(group("是否同意调剂", ["是", "否"]).replace('role="radiogroup"', 'role="radiogroup" aria-label="是否同意调剂"'));
+L0103 |     assert.equal(snapshot.fields[0].supported, true, JSON.stringify(snapshot.fields[0]));
+L0104 |   });
+L0105 |   await check("P", "privacy or authorization stays manual even when adjustment is mentioned", async () => {
+L0106 |     for (const title of ["是否同意调剂并授权使用个人信息", "是否同意出差并确认隐私条款", "本人承诺以上信息真实"]) {
+L0107 |       const snapshot = await fixture(group(title, ["是", "否"]));
+L0108 |       assert.equal(snapshot.fields[0].supported, false, title);
+L0109 |     }
+L0110 |   });
+L0111 |   await check("K", "unadapted readonly dropdown tells the user to choose manually", async () => {
+L0112 |     const snapshot = await fixture('<div class="layui-form-item"><label class="layui-form-label">学历</label><select hidden><option>本科</option></select><div class="layui-form-select"><input readonly placeholder="请选择"></div></div>');
+L0113 |     assert.equal(snapshot.fields.length, 1);
+L0114 |     assert.equal(snapshot.fields[0].supported, false);
+L0115 |     assert.match(snapshot.fields[0].reason, /下拉.*(?:不支持|手动)/);
+L0116 |   });
+L0117 |   await check("M", "a permanent unrelated listbox cannot be the dropdown menu", async () => {
+L0118 |     const snapshot = await fixture('<ul role="listbox" id="permanent"><li role="option">常驻项目</li></ul><div role="combobox" aria-label="学历" aria-expanded="false" id="degree"><span class="selected-value"></span></div><ul role="listbox" id="degrees" hidden><li role="option">本科</li><li role="option">硕士</li></ul>');
+L0119 |     await page.evaluate(() => {
+L0120 |       const control = document.querySelector("#degree");
+L0121 |       const menu = document.querySelector("#degrees");
+L0122 |       control.onclick = () => { menu.hidden = !menu.hidden; control.setAttribute("aria-expanded", String(!menu.hidden)); };
+L0123 |       document.addEventListener("keydown", (event) => { if (event.key === "Escape") { menu.hidden = true; control.setAttribute("aria-expanded", "false"); } });
+L0124 |     });
+L0125 |     const result = await inspect(snapshot, snapshot.fields[0]);
+L0126 |     assert.equal(result.status, "inspected", JSON.stringify(result));
+L0127 |     assert.deepEqual(result.field.options.map((option) => option.text), ["本科", "硕士"]);
+L0128 |     assert.equal(await page.locator("#permanent").isVisible(), true);
+L0129 |     assert.equal(await page.locator("#degrees").isVisible(), false);
+L0130 |   });
+L0131 |   await check("N", "a long open question beside a textarea is its label, not the section title", async () => {
+L0132 |     const question = "请结合你过往的实习或校园经历，具体谈谈你为什么选择加入示例银行，以及你认为自己能为管理培训生岗位带来什么独特价值？（500字以内）";
+L0133 |     const snapshot = await fixture(`<div><div class="module-title">附加问题</div><div class="q"><p>${question}</p><textarea></textarea></div></div>`);
+L0134 |     assert.equal(snapshot.fields[0].label, question);
+L0135 |     assert.equal(snapshot.fields[0].labelSource, "nearby");
+L0136 |   });
+L0137 |   await check("S", "salary units stay attached to the current control without reading entered values", async () => {
+L0138 |     const snapshot = await fixture('<div class="ant-form-item"><label>期望薪资</label><div class="ant-input-group"><input id="salary" value="PRIVATE_AMOUNT_7731"><span class="ant-input-group-addon">税前 万元/年</span></div></div><label>现居城市<input id="city"><span>HKD per month</span></label>');
+L0139 |     const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+L0140 |     const city = snapshot.fields.find((field) => field.identity.id === "city");
+L0141 |     assert.match(salary.constraints.salaryUnit, /税前/);
+L0142 |     assert.match(salary.constraints.salaryUnit, /万元\/年/);
+L0143 |     assert.equal(salary.constraints.salaryUnit.includes("PRIVATE_AMOUNT_7731"), false);
+L0144 |     assert.equal(salary.constraints.salaryUnit.includes("HKD"), false);
+L0145 |     assert.equal(city.constraints.salaryUnit, undefined);
+L0146 |   });
+L0147 |   await check("S", "salary qualifiers in a placeholder or plain adjacent span remain public question context", async () => {
+L0148 |     for (const html of [
+L0149 |       '<label>期望薪资<input id="salary" placeholder="单位：万元/年"></label>',
+L0150 |       '<label>Expected salary<input id="salary"><span>HKD per month</span></label>',
+L0151 |       '<div class="el-form-item"><label>期望薪资</label><div><input id="salary"><span class="el-input-group__append">到手 元/天</span></div></div>'
+L0152 |     ]) {
+L0153 |       const snapshot = await fixture(html);
+L0154 |       const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+L0155 |       assert.ok(salary.constraints.salaryUnit, html);
+L0156 |       assert.match(salary.constraints.salaryUnit, /万元\/年|HKD|到手/);
+L0157 |     }
+L0158 |   });
+L0159 |   await check("S", "a changed salary unit invalidates an old confirmation before writing", async () => {
+L0160 |     const snapshot = await fixture('<div class="ant-form-item"><label for="salary">期望薪资</label><div class="ant-input-group"><input id="salary" type="number"><span class="ant-input-group-addon" id="unit">万元/年</span></div></div>');
+L0161 |     const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+L0162 |     assert.equal(salary.label, "期望薪资");
+L0163 |     await page.locator("#unit").evaluate((node) => { node.textContent = "HKD per month"; });
+L0164 |     const result = await page.evaluate(pageBridge, { action: "fill", token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url, fieldId: salary.fieldId, operationId: "stale-salary-unit", value: "30" });
+L0165 |     assert.notEqual(result.status, "verified");
+L0166 |     assert.equal(await page.locator("#salary").inputValue(), "");
+L0167 |   });
+L0168 |   await check("S", "a confirmed matching salary unit produces and verifies the numeric amount only", async () => {
+L0169 |     const snapshot = await fixture('<div class="ant-form-item"><label for="salary">期望薪资</label><div class="ant-input-group"><input id="salary" type="number"><span class="ant-input-group-addon">税前 万元/年</span></div></div>');
+L0170 |     const facts = pageFacts({ commonAnswers: { expectedSalary: { zh: "税前年薪 30 万元" } } }, "zh");
+L0171 |     const [item] = preparePlan(snapshot, facts, [], "zh");
+L0172 |     assert.equal(item.answer, "30");
+L0173 |     assert.equal(item.status, "review");
+L0174 |     assert.equal(await page.locator("#salary").inputValue(), "", "preparation must not write");
+L0175 |     const result = await page.evaluate(pageBridge, { action: "fill", token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url, fieldId: item.fieldId, operationId: "confirmed-salary-unit", value: item.answer });
+L0176 |     assert.equal(result.status, "verified");
+L0177 |     assert.equal(await page.locator("#salary").inputValue(), "30");
+L0178 |   });
+L0179 |   await check("S", "an external annual unit blocks a monthly salary before a fill can be offered", async () => {
+L0180 |     const snapshot = await fixture('<div class="ant-form-item"><label for="salary">期望薪资</label><div class="ant-input-group"><input id="salary" type="number"><span class="ant-input-group-addon">税前 万元/年</span></div></div>');
+L0181 |     const facts = pageFacts({ commonAnswers: { expectedSalary: { zh: "税前月薪 20000 元" } } }, "zh");
+L0182 |     const [item] = preparePlan(snapshot, facts, [], "zh");
+L0183 |     assert.equal(item.answer, "");
+L0184 |     assert.equal(item.selected, false);
+L0185 |     assert.match(item.reason, /月薪|年薪|周期/);
+L0186 |     assert.equal(await page.locator("#salary").inputValue(), "");
+L0187 |   });
+L0188 | } finally {
+L0189 |   await browser.close();
+L0190 |   await new Promise((resolve) => server.close(resolve));
+L0191 | }
+L0192 | console.log(`Scan context cases passed: ${passed}; failed: ${failures.length}`);
+L0193 | if (failures.length) process.exitCode = 1;
+
+========================================================================
+FILE: application-tracker-extension/scripts/scan-performance-check.mjs
+SHA256: d465cfd70ce505fa51c3700afb075d2032436abbfdde2ac9595d9b334599be63
+L0001 | // Optional local diagnostic, deliberately not a timing pass/fail gate.
+L0002 | import { createServer } from "node:http";
+L0003 | import { createRequire } from "node:module";
+L0004 | import { homedir } from "node:os";
+L0005 | import path from "node:path";
+L0006 | import { pageBridge } from "../src/assistant/pageBridge.js";
+L0007 | const require = createRequire(import.meta.url);
+L0008 | let playwright;
+L0009 | try { playwright = require("playwright"); }
+L0010 | catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
+L0011 | const server = createServer((_req, res) => {
+L0012 |   res.setHeader("Content-Type", "text/html; charset=utf-8");
+L0013 |   res.end('<!doctype html><html><head><title>Scan performance fixture</title><style>.form-group{padding:2px}input{width:200px}</style></head><body><main id="fixture"></main></body></html>');
+L0014 | });
+L0015 | await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+L0016 | const browser = await playwright.chromium.launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : process.platform === "win32" ? { executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" } : {}) });
+L0017 | const page = await browser.newPage();
+L0018 | const bridgeSource = pageBridge.toString();
+L0019 | const time = (action, request = {}) => page.evaluate(async ({ bridgeSource, action, request }) => {
+L0020 |   const bridge = Function(`return (${bridgeSource})`)();
+L0021 |   const started = performance.now();
+L0022 |   const result = await bridge({ action, ...request });
+L0023 |   return { ms: performance.now() - started, result };
+L0024 | }, { bridgeSource, action, request });
+L0025 | const summary = (samples) => {
+L0026 |   const sorted = [...samples].sort((a, b) => a - b);
+L0027 |   return { samples: samples.map((value) => Math.round(value * 10) / 10), median: Math.round(sorted[Math.floor(sorted.length / 2)] * 10) / 10, max: Math.round(sorted.at(-1) * 10) / 10 };
+L0028 | };
+L0029 | try {
+L0030 |   for (const count of [30, 300]) {
+L0031 |     await page.goto(`http://127.0.0.1:${server.address().port}`);
+L0032 |     await page.locator("#fixture").evaluate((node, count) => {
+L0033 |       node.innerHTML = '<h2>虚构测试资料</h2>' + Array.from({ length: count }, (_unused, index) => `<div class="form-group"><label for="f-${index}">测试字段${index}</label><input id="f-${index}"></div>`).join("");
+L0034 |     }, count);
+L0035 |     const scans = [], polls = [];
+L0036 |     let snapshot;
+L0037 |     for (let iteration = 0; iteration < 7; iteration++) {
+L0038 |       const scan = await time("scan");
+L0039 |       snapshot = scan.result;
+L0040 |       const poll = await time("changes", { token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url });
+L0041 |       if (iteration) { scans.push(scan.ms); polls.push(poll.ms); }
+L0042 |     }
+L0043 |     console.log(JSON.stringify({ fields: count, scan: summary(scans), changes: summary(polls) }));
+L0044 |     if (count === 300) {
+L0045 |       // CSSOM mutation changes visibility without a DOM MutationObserver record.
+L0046 |       await page.evaluate(() => {
+L0047 |         window.observed = 0;
+L0048 |         window.testObserver = new MutationObserver((records) => { window.observed += records.length; });
+L0049 |         window.testObserver.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+L0050 |         document.styleSheets[0].insertRule("#f-0 {display:none}", 0);
+L0051 |       });
+L0052 |       const poll = await time("changes", { token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url });
+L0053 |       console.log(JSON.stringify({ diagnostic: "cssom-visibility", mutationRecords: await page.evaluate(() => window.observed), changed: poll.result.changed }));
+L0054 |       await page.evaluate(() => window.testObserver.disconnect());
+L0055 |     }
+L0056 |   }
+L0057 | } finally {
+L0058 |   await browser.close();
+L0059 |   await new Promise((resolve) => server.close(resolve));
+L0060 | }
+
+========================================================================
+FILE: application-tracker-extension/scripts/scan-scaling-check.mjs
+SHA256: bab0786724130485f0e2c1a35c6d3dc3544c12e85441f493c491b5ea308387be
+L0001 | // Machine-independent guard: scan and change checks must grow roughly linearly with field count.
+L0002 | // The 2026-10-14 snapshot grew ~25x from 60 to 300 fields (quadratic repeated-block detection).
+L0003 | import { createServer } from "node:http";
+L0004 | import { createRequire } from "node:module";
+L0005 | import { homedir } from "node:os";
+L0006 | import path from "node:path";
+L0007 | import { pageBridge } from "../src/assistant/pageBridge.js";
+L0008 | 
+L0009 | const require = createRequire(import.meta.url);
+L0010 | let playwright;
+L0011 | try { playwright = require("playwright"); } catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
+L0012 | const server = createServer((_req, res) => { res.setHeader("Content-Type", "text/html; charset=utf-8"); res.end('<!doctype html><html><head><style>.row{display:flex;gap:16px}.row>div{flex:1}</style></head><body><main id="fixture"></main></body></html>'); });
+L0013 | await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+L0014 | const browser = await playwright.chromium.launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : process.platform === "win32" ? { executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" } : {}) });
+L0015 | const layouts = {
+L0016 |   "form-group": (n) => '<h2>虚构测试资料</h2>' + Array.from({ length: n }, (_u, i) => `<div class="form-group"><label for="f-${i}">测试字段${i}</label><input id="f-${i}"></div>`).join(""),
+L0017 |   "two-column rows": (n) => '<h3>分区</h3>' + Array.from({ length: n / 2 }, (_u, i) => `<div class="row"><div class="form-item"><label>题目${i}a<input></label></div><div class="form-item"><label>题目${i}b<select><option value="">请选择</option><option>是</option></select></label></div></div>`).join("")
+L0018 | };
+L0019 | const limit = Number(process.env.SCALING_LIMIT || 12);
+L0020 | let failed = false;
+L0021 | try {
+L0022 |   const page = await browser.newPage();
+L0023 |   await page.goto(`http://127.0.0.1:${server.address().port}`);
+L0024 |   const median = async (fn) => { const samples = []; for (let i = 0; i < 5; i++) { const start = Date.now(); await fn(); samples.push(Date.now() - start); } return samples.sort((a, b) => a - b)[2]; };
+L0025 |   for (const [name, make] of Object.entries(layouts)) {
+L0026 |     const timing = {};
+L0027 |     for (const count of [60, 300]) {
+L0028 |       await page.locator("#fixture").evaluate((node, html) => { node.innerHTML = html; }, make(count));
+L0029 |       await page.evaluate(pageBridge, { action: "scan" });
+L0030 |       const scan = await median(() => page.evaluate(pageBridge, { action: "scan" }));
+L0031 |       const snapshot = await page.evaluate(pageBridge, { action: "scan" });
+L0032 |       const changes = await median(() => page.evaluate(pageBridge, { action: "changes", token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url }));
+L0033 |       timing[count] = { scan, changes };
+L0034 |     }
+L0035 |     const ratio = Math.max(timing[300].scan, 1) / Math.max(timing[60].scan, 1);
+L0036 |     const changesRatio = Math.max(timing[300].changes, 1) / Math.max(timing[60].changes, 1);
+L0037 |     const ok = ratio <= limit && changesRatio <= limit;
+L0038 |     failed ||= !ok;
+L0039 |     console.log(`${ok ? "PASS" : "FAIL"} ${name}: scan 60→300 ${timing[60].scan}ms→${timing[300].scan}ms (x${ratio.toFixed(1)}), changes ${timing[60].changes}ms→${timing[300].changes}ms (x${changesRatio.toFixed(1)}), limit x${limit}`);
+L0040 |   }
+L0041 | } finally { await browser.close(); server.close(); }
+L0042 | if (failed) process.exitCode = 1;
+
+========================================================================
+FILE: application-tracker-extension/scripts/slow-cpu-date-check.mjs
+SHA256: 53ad7c1c614bfbb5f26e2fdc99c76852fa75ba8eb3e656a3d4fe5228a4cbf901
+L0001 | // Date panels on a slow CPU: Chrome DevTools CPU throttling (4x) on real component fixtures.
+L0002 | // Panels render asynchronously; date writes must wait for them instead of reading once.
+L0003 | import { createServer } from "node:http";
+L0004 | import { readFile } from "node:fs/promises";
+L0005 | import { createRequire } from "node:module";
+L0006 | import { homedir } from "node:os";
+L0007 | import path from "node:path";
+L0008 | import { pageBridge } from "../src/assistant/pageBridge.js";
+L0009 | import assert from "node:assert/strict";
+L0010 | 
+L0011 | const require = createRequire(import.meta.url);
+L0012 | let playwright;
+L0013 | try { playwright = require("playwright"); } catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
+L0014 | const root = path.resolve(import.meta.dirname, "..");
+L0015 | const server = createServer(async (req, res) => {
+L0016 |   const file = path.resolve(root, "." + decodeURIComponent(new URL(req.url, "http://localhost").pathname));
+L0017 |   if (!file.startsWith(root + path.sep)) return res.writeHead(403).end();
+L0018 |   try { res.setHeader("Content-Type", file.endsWith(".js") ? "text/javascript" : file.endsWith(".css") ? "text/css" : "text/html; charset=utf-8"); res.end(await readFile(file)); } catch { res.writeHead(404).end(); }
+L0019 | });
+L0020 | await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+L0021 | const origin = `http://127.0.0.1:${server.address().port}`;
+L0022 | const browser = await playwright.chromium.launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : process.platform === "win32" ? { executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" } : {}) });
+L0023 | const rate = Number(process.env.CPU_THROTTLE || 4);
+L0024 | const cases = [["日期", "date", "2027-06-15"], ["月份", "month", "2027-08"], ["任职时间", "range", ["2027-06-01", "2027-08-31"]]];
+L0025 | let passed = 0; const failures = [];
+L0026 | try {
+L0027 |   for (const library of ["antd3", "antd5", "element"]) for (const [label, id, value] of cases) {
+L0028 |     const context = await browser.newContext({ viewport: { width: 1366, height: 1200 } });
+L0029 |     const page = await context.newPage();
+L0030 |     try {
+L0031 |       await page.goto(`${origin}/test/fixtures/components/${library}.html`);
+L0032 |       await page.waitForFunction(() => window.fixtureReady === true);
+L0033 |       await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate });
+L0034 |       const snapshot = await page.evaluate(pageBridge, { action: "scan" });
+L0035 |       const field = snapshot.fields.find((item) => item.label === label);
+L0036 |       if (!field) throw new Error("field not found");
+L0037 |       const result = await page.evaluate(pageBridge, { action: "fill", token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url, fieldId: field.fieldId, operationId: crypto.randomUUID(), value: Array.isArray(value) ? JSON.stringify(value) : value });
+L0038 |       if (result.status !== "verified") throw new Error(`${result.code}: ${result.reason}`);
+L0039 |       assert.deepEqual(await page.evaluate((id) => window.fixtureValues[id], id), value, "Framework date state must match the requested calendar date");
+L0040 |       const undone = await page.evaluate(pageBridge, { action: "undo", token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url, fieldId: field.fieldId, operationId: crypto.randomUUID(), value: result.before, expected: result.after });
+L0041 |       assert.equal(undone.status, "verified", JSON.stringify(undone));
+L0042 |       const after = await page.evaluate((id) => window.fixtureValues[id], id);
+L0043 |       assert.ok(after == null || after === "" || Array.isArray(after) && !after.length, "Slow CPU undo must clear the real framework value");
+L0044 |       passed++; console.log(`PASS ${library} ${label} at ${rate}x CPU`);
+L0045 |     } catch (error) { failures.push(`${library} ${label}`); console.log(`FAIL ${library} ${label} at ${rate}x CPU: ${error.message}`); }
+L0046 |     finally { await context.close(); }
+L0047 |   }
+L0048 | } finally { await browser.close(); server.close(); }
+L0049 | console.log(`Slow CPU date cases passed: ${passed}; failed: ${failures.length}`);
+L0050 | if (failures.length) process.exitCode = 1;
+
+========================================================================
+FILE: application-tracker-extension/scripts/ui-tests.mjs
+SHA256: c52edcd0c1f71820fb3eb1a48f71fe58d55601d364303ef66153997f3a696a91
+L0001 | // UI integration uses real Chrome DOMs and an explicit Chrome API test adapter.
+L0002 | // This does not substitute for loading the unpacked extension in a real side panel.
+L0003 | import assert from "node:assert/strict";
+L0004 | import { createServer } from "node:http";
+L0005 | import { readFile, mkdir } from "node:fs/promises";
+L0006 | import { createRequire } from "node:module";
+L0007 | import { homedir } from "node:os";
+L0008 | import path from "node:path";
+L0009 | import { pageBridge } from "../src/assistant/pageBridge.js";
+L0010 | import { collectJobSignals } from "../src/jobInfo/collectSignals.js";
+L0011 | import { createMutationQueue, MUTATION_MESSAGE } from "../src/storageMutations.js";
+L0012 | import { toDateInputValue } from "../src/dateUtils.js";
+L0013 | const require = createRequire(import.meta.url);
+L0014 | let playwright;
+L0015 | try { playwright = require("playwright"); } catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
+L0016 | const root = path.resolve(import.meta.dirname, "..");
+L0017 | const fixture = '<!doctype html><html><head><meta charset="utf-8"><title>示例公司 · 分析师申请</title></head><body><form><section><h2>基本信息</h2><label>姓名<input id="name" required></label><label>邮箱<input id="email" type="email"></label></section><section><h2>硕士教育</h2><label>学校名称<input id="school"></label></section><section><h2>申请问题</h2><label>自我介绍<textarea id="intro"></textarea></label><label>奖惩情况<textarea id="awards"></textarea></label></section></form><iframe src="/child"></iframe></body></html>';
+L0018 | const server = createServer(async (req, res) => {
+L0019 |   res.setHeader("Content-Type", "text/html; charset=utf-8");
+L0020 |   if (req.url === "/apply") return res.end(fixture);
+L0021 |   if (req.url === "/child") return res.end('<label>个人网站<input id="website"></label>');
+L0022 |   const file = path.resolve(root, "." + new URL(req.url, "http://localhost").pathname);
+L0023 |   if (!file.startsWith(root + path.sep)) return res.writeHead(403).end();
+L0024 |   try { if (file.endsWith(".js")) res.setHeader("Content-Type", "text/javascript"); if (file.endsWith(".css")) res.setHeader("Content-Type", "text/css"); res.end(await readFile(file)); } catch { res.writeHead(404).end(); }
+L0025 | });
+L0026 | await new Promise((r) => server.listen(0, "127.0.0.1", r));
+L0027 | const origin = `http://127.0.0.1:${server.address().port}`;
+L0028 | const browser = await playwright.chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true });
+L0029 | try {
+L0030 |   const target = await browser.newPage(); await target.goto(origin + "/apply");
+L0031 |   const captureClient = await target.context().newCDPSession(target);
+L0032 |   const panel = await browser.newPage({ viewport: { width: 420, height: 1000 } });
+L0033 |   const profile = { fullNameZh: "示例申请人", email: "profile@example.com", masterUniversityZh: "示例大学", website: "https://portfolio.example.com", commonAnswers: { selfIntroduction: { zh: "这是一段待核对的自我介绍。", en: "" } } };
+L0034 |   const originalProfile = structuredClone(profile);
+L0035 |   const storage = { local: { "applicationTracker.profile": profile, "applicationTracker.aiSettings": { enabled: false }, "applicationTracker.questionMemory": [{ id: "legacy-one", question: "其他技能", answer: "SQL", language: "zh", pageUrl: "https://example.com/apply" }] }, session: { "applicationTracker.assistant.target.1": 1 } };
+L0036 |   const readStorage = (name, keys) => structuredClone(Object.fromEntries((keys == null ? Object.keys(storage[name]) : Array.isArray(keys) ? keys : [keys]).filter((key) => key in storage[name]).map((key) => [key, storage[name][key]])));
+L0037 |   const writeStorage = async (name, data) => {
+L0038 |     const changes = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, { oldValue: storage[name][key], newValue: value }]));
+L0039 |     Object.assign(storage[name], structuredClone(data));
+L0040 |     await panel.evaluate(({ changes, area }) => window.__storageEvent?.emit(changes, area), { changes, area: name });
+L0041 |   };
+L0042 |   const mutate = createMutationQueue({ get: async (keys) => readStorage("local", keys), set: (data) => writeStorage("local", data) });
+L0043 |   let lockGate;
+L0044 |   let memoryGate;
+L0045 |   let recordGate;
+L0046 |   let activeTabId = 1;
+L0047 |   let captureCalls = 0;
+L0048 |   let childPermissionDenied = false;
+L0049 |   let allowChildPermission = false;
+L0050 |   let mainPermissionDenied = false;
+L0051 |   let allowMainPermission = false;
+L0052 |   let mainScriptFault = false;
+L0053 |   let mainPermissionGate;
+L0054 |   let mainScanCalls = 0;
+L0055 |   let changesBusy = false;
+L0056 |   let changesFault = false;
+L0057 |   let onChangesBusy;
+L0058 |   const permissionRequests = [];
+L0059 |   const documentIds = new Map();
+L0060 |   await panel.exposeBinding("testApi", async (source, method, args) => {
+L0061 |     if (method === "tabs.get") return { id: 1, windowId: 1, active: activeTabId === 1, url: target.url(), title: await target.title() };
+L0062 |     if (method === "tabs.query") return [{ id: activeTabId, windowId: 1, active: true, url: activeTabId === 1 ? target.url() : "https://unrelated.example", title: activeTabId === 1 ? await target.title() : "Other tab" }];
+L0063 |     // Native captureVisibleTab does not inject screenshot styles into the page.
+L0064 |     if (method === "tabs.capture") { captureCalls++; return `data:image/png;base64,${(await captureClient.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, fromSurface: true })).data}`; }
+L0065 |     if (method === "tabs.update") return {};
+L0066 |     if (method === "frames") return target.frames().map((frame, index) => ({ frameId: index, url: childPermissionDenied && index === 1 ? "https://embedded.example/form?private=token" : frame.url() }));
+L0067 |     if (method === "permissions.request") {
+L0068 |       permissionRequests.push(args);
+L0069 |       if (args.request.origins?.[0] === new URL(target.url()).origin + "/*") {
+L0070 |         if (mainPermissionGate) { const gate = mainPermissionGate; mainPermissionGate = null; gate.entered(); await gate.wait; }
+L0071 |         if (allowMainPermission) mainPermissionDenied = false;
+L0072 |         return allowMainPermission;
+L0073 |       }
+L0074 |       if (allowChildPermission) childPermissionDenied = false;
+L0075 |       return allowChildPermission;
+L0076 |     }
+L0077 |     if (method === "script") {
+L0078 |       const { target: route, request, functionName } = args;
+L0079 |       const index = route.frameIds?.[0] ?? [...documentIds.entries()].find(([, id]) => id === route.documentIds?.[0])?.[0];
+L0080 |       if (index === undefined) throw new Error("Original document missing");
+L0081 |       if (index === 0 && request?.action === "scan") {
+L0082 |         mainScanCalls++;
+L0083 |         if (mainPermissionDenied) throw new Error("Cannot access contents of url " + target.url() + ". Extension manifest must request permission to access this host.");
+L0084 |         if (mainScriptFault) throw new TypeError("Scan failed at https://private.example/?token=private-token");
+L0085 |       }
+L0086 |       if (index === 0 && request?.action === "changes" && (changesBusy || changesFault)) {
+L0087 |         onChangesBusy?.(); onChangesBusy = null;
+L0088 |         return [{ frameId: 0, documentId: documentIds.get(0), result: changesBusy ? { status: "skipped", code: "BRIDGE_BUSY" } : { status: "failed", code: "BRIDGE_EXCEPTION", stage: "describe", errorName: "TypeError", secureContext: false, message: "private-diagnostic-token" } }];
+L0089 |       }
+L0090 |       if (index === 1 && childPermissionDenied) throw new Error("Cannot access this frame without host permission");
+L0091 |       const frame = target.frames()[index];
+L0092 |       if (!frame) throw new Error("Original frame missing");
+L0093 |       const ping = await frame.evaluate(pageBridge, { action: "ping" });
+L0094 |       const documentId = `doc${index}:${ping.token}`;
+L0095 |       documentIds.set(index, documentId);
+L0096 |       if (route.documentIds && !route.documentIds.includes(documentId)) throw new Error("Original document missing");
+L0097 |       return [{ frameId: index, documentId, result: functionName === "collectJobSignals" ? await frame.evaluate(collectJobSignals) : await frame.evaluate(pageBridge, request) }];
+L0098 |     }
+L0099 |     if (method === "get") return readStorage(args.area, args.keys);
+L0100 |     if (method === "set") return writeStorage(args.area, args.data);
+L0101 |     if (method === "remove") { delete storage[args.area][args.key]; return; }
+L0102 |     if (method === "message") {
+L0103 |       if (args.type === "assistant-lock" && lockGate) {
+L0104 |         const gate = lockGate; lockGate = null; gate.entered(); await gate.wait;
+L0105 |       }
+L0106 |       if (args.type === MUTATION_MESSAGE && args.mutation.operation === "memory.save" && memoryGate) {
+L0107 |         const gate = memoryGate; memoryGate = null; gate.entered(); await gate.wait;
+L0108 |       }
+L0109 |       if (args.type === MUTATION_MESSAGE && args.mutation.operation === "record.create" && recordGate) {
+L0110 |         const gate = recordGate; recordGate = null; gate.entered(); await gate.wait;
+L0111 |       }
+L0112 |       if (args.type !== MUTATION_MESSAGE) return { ok: true };
+L0113 |       try { return { ok: true, value: await mutate(args.mutation) }; } catch (error) { return { ok: false, error: error.message }; }
+L0114 |     }
+L0115 |     throw new Error(`Unexpected test API ${method}`);
+L0116 |   });
+L0117 |   await panel.addInitScript(() => {
+L0118 |     const event = () => { const listeners = new Set(); return { addListener: (listener) => listeners.add(listener), removeListener: (listener) => listeners.delete(listener), emit: (...args) => listeners.forEach((listener) => listener(...args)) }; };
+L0119 |     window.__storageEvent = event();
+L0120 |     const area = (name) => ({ get: (keys) => testApi("get", { area: name, keys }), set: (data) => testApi("set", { area: name, data }), remove: (key) => testApi("remove", { area: name, key }) });
+L0121 |     window.chrome = { permissions: { request: (request) => testApi("permissions.request", { request, userGesture: navigator.userActivation.isActive }) }, storage: { local: area("local"), session: area("session"), onChanged: window.__storageEvent }, windows: { getCurrent: async () => ({ id: 1 }), get: async () => ({ id: 1, focused: true }), onFocusChanged: event() }, tabs: { get: (id) => testApi("tabs.get", id), query: (query) => testApi("tabs.query", query), captureVisibleTab: (id, options) => testApi("tabs.capture", { id, options }), update: (id, props) => testApi("tabs.update", { id, props }), onActivated: event(), onUpdated: event(), onRemoved: event() }, webNavigation: { getAllFrames: () => testApi("frames") }, scripting: { executeScript: (args) => testApi("script", { target: args.target, functionName: args.func.name, request: args.args?.[0] }) }, runtime: { sendMessage: (message) => testApi("message", message) } };
+L0122 |   });
+L0123 |   const errors = []; panel.on("pageerror", (e) => errors.push(e.message));
+L0124 |   const preparePage = async () => {
+L0125 |     if (!await panel.locator("#prepare").isVisible() && !await panel.locator("#menu").isVisible()) await panel.locator("#menuButton").click();
+L0126 |     await panel.locator("#prepare").click();
+L0127 |   };
+L0128 |   const expandQuestions = async () => {
+L0129 |     const button = panel.locator("#showAll");
+L0130 |     if (await button.isVisible() && (await button.textContent()).trim() === "展开全部题目") await button.click();
+L0131 |   };
+L0132 |   const refreshPreview = async () => {
+L0133 |     await panel.locator(await panel.locator("#refresh").isVisible() ? "#refresh" : "#prepare").click();
+L0134 |   };
+L0135 |   await panel.goto(origin + "/src/sidepanel/assistant.html");
+L0136 |   await preparePage();
+L0137 |   await panel.locator("#questions .question").first().waitFor();
+L0138 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0139 |   assert.equal(await panel.locator("#questions .question").count(), 6);
+L0140 |   assert.match(await panel.locator("#coverage").textContent(), /2\/2/);
+L0141 |   assert.match(await panel.locator("#fill").textContent(), /填写\s*5\s*项/);
+L0142 |   console.log("PASS UI merges main and child frame questions through the API adapter");
+L0143 |   assert.equal(await panel.locator("#filter").count(), 0);
+L0144 |   assert.equal(await panel.locator("#results").isVisible(), false);
+L0145 |   await panel.setViewportSize({ width: 400, height: 900 });
+L0146 |   assert.equal(await panel.locator('.question').evaluateAll((nodes) => nodes.some((node) => {
+L0147 |     const rect = node.getBoundingClientRect();
+L0148 |     return rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.top < innerHeight;
+L0149 |   })), true);
+L0150 |   console.log("PASS UI shows a question in the first 400x900 preview screen and keeps results hidden before filling");
+L0151 |   await panel.setViewportSize({ width: 420, height: 1000 });
+L0152 |   assert.equal(await panel.locator("[data-selected]:checked").count(), 5);

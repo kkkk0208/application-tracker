@@ -102,6 +102,18 @@ try {
     assert.equal((await action(s, s.fields[0], "是")).status, "failed");
     assert.equal((await action(s, s.fields[0], "不是")).status, "verified");
   });
+  await check("degree synonym with a curly apostrophe is filled and verified in the page", async () => {
+    const s = await fixture('<label>Degree<select id="curly-degree"><option value="">Select</option><option value="master">Master’s Degree</option><option value="bachelor">Bachelor’s Degree</option></select></label>');
+    assert.equal((await action(s, s.fields[0], "Master")).status, "verified");
+    assert.equal(await page.locator("#curly-degree").inputValue(), "master");
+  });
+  await check("a salary boundary cannot choose an interval through a numeric substring", async () => {
+    const s = await fixture('<label>期望薪资<select id="salary-range"><option value="">请选择</option><option value="low">10-20万/年</option><option value="high">20-30万/年</option></select></label>');
+    assert.equal((await action(s, s.fields[0], "20万/年")).status, "failed");
+    assert.equal(await page.locator("#salary-range").inputValue(), "");
+    assert.equal((await action(s, s.fields[0], "10-20万/年")).status, "verified");
+    assert.equal(await page.locator("#salary-range").inputValue(), "low");
+  });
   await check("wrapped select labels exclude options and retain nested question and radio text", async () => {
     const s = await fixture('<section><h2>教育经历</h2><label><span>学</span><strong>历</strong><select id="degree-label"><option value="">请选择</option><optgroup label="学位"><option>本科</option><option>硕士</option></optgroup></select></label></section><fieldset><legend>性别</legend><label><input type="radio" name="g" value="男"><span>男</span></label><label><input type="radio" name="g" value="女"><span>女</span></label></fieldset>');
     const degree = s.fields.find((field) => field.kind === "select");

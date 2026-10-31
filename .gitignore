@@ -11,3 +11,7 @@ docs/backups/
 *.tgz
 .npm-cache/
 .tmp-xlsx/
+work/
+outputs/
+delivery/
+**/real-pages/*.html

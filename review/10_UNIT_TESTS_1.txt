@@ -354,7 +354,7 @@ L0110 | });
 
 ========================================================================
 FILE: application-tracker-extension/test/aiPairing.test.js
-SHA256: 29d2c48c8b3f4137d992d8938a7794eb8d0610e7e394230c36467f851357eb82
+SHA256: 0206416cc1dab9d53b1cde537f3da9a009a2194ad8f91d580a0330565b3086f1
 L0001 | import test from "node:test";
 L0002 | import assert from "node:assert/strict";
 L0003 | import { acceptPairs, BLOCKED_LABEL, buildCatalog, buildPairingPayload, PAIRING_FORMAT, pairingCandidates, requestPairing, splitName } from "../src/assistant/aiPairing.js";
@@ -567,184 +567,215 @@ L0209 | });
 L0210 | 
 L0211 | test("name transforms work only on the corresponding name-part questions", () => {
 L0212 |   for (const [label, transform, answer] of [["姓", "surname", "林"], ["名", "given_name", "示例"], ["surname", "surname", "林"], ["first name", "given_name", "示例"]]) {
-L0213 |     const [item] = planFor([field(label)]);
-L0214 |     assert.equal(accept([pair(item, "identity.full_name.zh", { transform })], [item]).accepted[0].answer, answer);
-L0215 |   }
-L0216 |   for (const [label, transform] of [["名", "surname"], ["姓", "given_name"], ["别的题", "surname"], ["last name", "given_name"], ["姓名", "surname"], ["first name (national id)", "given_name"]]) {
-L0217 |     const [item] = planFor([field(label)]);
-L0218 |     assert.equal(accept([pair(item, "identity.full_name.zh", { transform })], [item]).accepted.length, 0);
+L0213 |     const [local] = planFor([field(label)]);
+L0214 |     // Name parts are now split locally and still require review.
+L0215 |     assert.equal(local.answer, answer); assert.equal(local.status, "review"); assert.equal(local.selected, false);
+L0216 |     // The AI transform path stays valid for an unanswered name-part question.
+L0217 |     const item = { ...local, answer: "", factIds: [], source: "", ruleConfidence: "none", needsSemanticReview: true };
+L0218 |     assert.equal(accept([pair(item, "identity.full_name.zh", { transform })], [item]).accepted[0].answer, answer);
 L0219 |   }
-L0220 |   const [item] = planFor([field("姓")]);
-L0221 |   assert.equal(accept([pair(item, "contact.email", { transform: "surname" })], [item]).accepted.length, 0);
-L0222 |   for (const label of ["姓氏", "名字", "family name"]) {
-L0223 |     const [part] = planFor([field(label)]);
-L0224 |     assert.equal(accept([pair(part, "identity.full_name.zh")], [part]).accepted.length, 0);
-L0225 |   }
-L0226 | });
-L0227 | 
-L0228 | test("empty facts and invalid local values are rejected", () => {
-L0229 |   const [item] = planFor([field("请填写您的学校名称")]);
-L0230 |   for (const value of ["", null, "   "]) {
-L0231 |     const source = facts.map((fact) => fact.id === "education.master.university.zh" ? { ...fact, value } : fact);
-L0232 |     assert.equal(accept([pair(item, "education.master.university.zh")], [item], source).accepted.length, 0);
-L0233 |   }
-L0234 |   const [email] = planFor([field("请填邮箱", { type: "email" })]);
-L0235 |   assert.equal(accept([pair(email, "contact.email")], [email], [{ ...facts.find((fact) => fact.id === "contact.email"), value: "invalid" }]).accepted.length, 0);
-L0236 | });
-L0237 | 
-L0238 | test("memory pairing uses the locally stored answer and stays under review", () => {
-L0239 |   const [item] = planFor([field("其他技能")]);
-L0240 |   const remembered = memory();
-L0241 |   const result = accept([pair(item, null, { source: "memory", memoryId: remembered.id })], [item], facts, [remembered]);
-L0242 |   assert.equal(result.errors.length, 0); assert.equal(result.accepted[0].answer, remembered.answer);
-L0243 |   assert.equal(result.accepted[0].memoryVersion, remembered.updatedAt); assert.equal(result.accepted[0].status, "review"); assert.equal(result.accepted[0].selected, false);
-L0244 | });
-L0245 | 
-L0246 | test("memory confirmation, language, subject, scope and full question meaning are rechecked locally", () => {
-L0247 |   const [item] = planFor([field("其他技能")]);
-L0248 |   const proposal = pair(item, null, { source: "memory", memoryId: "m1" });
-L0249 |   for (const change of [{ confirmed: false }, { language: "en" }, { entityId: "family.father" }, { scope: "https://example.com/other", scopeVersion: MEMORY_SCOPE_VERSION }, { scope: scopeFor(url) }, { question: "期望薪资" }, { answer: "" }]) {
-L0250 |     assert.equal(accept([proposal], [item], facts, [memory(change)]).accepted.length, 0);
-L0251 |   }
-L0252 |   assert.equal(accept([proposal], [item], facts, []).accepted.length, 0);
-L0253 | });
-L0254 | 
-L0255 | test("memory pairing can reuse a high-confidence local equivalent but rejects low-confidence and school-location aliases", () => {
-L0256 |   const [item] = planFor([field("学校名称", { section: "硕士教育" })], []);
-L0257 |   const remembered = memory({ question: "University", entityId: "education.master", answer: "大学乙" });
-L0258 |   const proposal = pair(item, null, { source: "memory", memoryId: remembered.id });
-L0259 |   assert.equal(accept([proposal], [item], facts, [remembered]).accepted[0].answer, "大学乙");
-L0260 |   const low = { ...item, label: "请填写您的学校名称", ruleConfidence: "low" };
-L0261 |   assert.equal(accept([proposal], [low], facts, [remembered]).accepted.length, 0);
-L0262 |   const wrong = { ...item, label: "学校所在地" };
-L0263 |   assert.equal(accept([{ ...proposal, fieldId: wrong.fieldId }], [wrong], facts, [remembered]).accepted.length, 0);
-L0264 | });
-L0265 | 
-L0266 | test("memory option answers map locally and cannot invent a missing selection", () => {
-L0267 |   const [item] = planFor([field("其他技能", { kind: "select", options: [{ text: "Yes" }, { text: "No" }] })]);
-L0268 |   const proposal = pair(item, null, { source: "memory", memoryId: "m1" });
-L0269 |   assert.equal(accept([proposal], [item], facts, [memory({ answer: "是" })]).accepted[0].answer, "Yes");
-L0270 |   const result = accept([proposal], [item], facts, [memory({ answer: "未知" })]);
-L0271 |   assert.equal(result.errors.length, 1); assert.equal(result.accepted[0].status, "missing");
-L0272 | });
-L0273 | 
-L0274 | test("multiple memory choices require a unique match for every requested option", () => {
-L0275 |   const [item] = planFor([field("其他技能", { kind: "checkboxes", constraints: { multiple: true }, options: [{ text: "Yes" }, { text: "No" }] })]);
-L0276 |   const proposal = pair(item, null, { source: "memory", memoryId: "m1" });
-L0277 |   assert.equal(accept([proposal], [item], facts, [memory({ answer: '["是","否"]' })]).accepted[0].answer, '["Yes","No"]');
-L0278 |   for (const answer of ['["是","Yes"]', '["是","未知"]', "是"]) {
-L0279 |     const result = accept([proposal], [item], facts, [memory({ answer })]);
-L0280 |     assert.equal(result.errors.length, 1); assert.equal(result.accepted[0].status, "missing");
-L0281 |   }
-L0282 | });
-L0283 | 
-L0284 | test("malformed sources, mixed references and transformations are rejected", () => {
-L0285 |   const [item] = planFor([field("请填写您的学校名称")]);
-L0286 |   const good = pair(item, "education.master.university.zh");
-L0287 |   for (const change of [{ source: "invented" }, { transform: "invented" }, { memoryId: "m1" }, { source: "none" }, { source: "memory", memoryId: "m1" }, { transform: undefined }]) assert.equal(accept([{ ...good, ...change }], [item], facts, [memory()]).accepted.length, 0);
-L0288 |   assert.equal(accept([null], [item]).accepted.length, 0);
-L0289 | });
-L0290 | 
-L0291 | test("pairing request uses strict schema, configured model, no storage and a cancellable timeout", async () => {
-L0292 |   const [item] = planFor([field("请填写您的学校名称")]);
-L0293 |   const controller = new AbortController();
-L0294 |   let sent;
-L0295 |   const result = await requestPairing({ enabled: true, apiKey: "fixture", model: "configured-model" }, [item], buildCatalog(facts, [], url, "zh"), "zh", controller.signal, async (endpoint, options) => {
-L0296 |     assert.equal(endpoint, "https://api.openai.com/v1/responses"); assert.equal(options.method, "POST");
-L0297 |     assert.equal(options.headers.Authorization, "Bearer fixture"); assert.ok(options.signal instanceof AbortSignal);
-L0298 |     controller.abort(); assert.equal(options.signal.aborted, true);
-L0299 |     sent = JSON.parse(options.body);
-L0300 |     return { ok: true, json: async () => ({ status: "completed", output: [{ content: [{ type: "output_text", text: '{"pairs":[]}' }] }] }) };
-L0301 |   });
-L0302 |   assert.equal(sent.model, "configured-model"); assert.equal(sent.store, false); assert.equal(sent.max_output_tokens, 2500);
-L0303 |   assert.equal(sent.text.format.name, PAIRING_FORMAT); assert.equal(sent.text.format.strict, true);
-L0304 |   assert.deepEqual(sent.text.format.schema.properties.pairs.items.required, ["fieldId", "source", "factId", "memoryId", "transform"]);
-L0305 |   assert.deepEqual(result, { pairs: [] });
-L0306 | });
-L0307 | 
-L0308 | test("HTTP, incomplete, refusal, malformed JSON and missing lists surface Chinese errors", async () => {
-L0309 |   const [item] = planFor([field("请填写您的学校名称")]);
-L0310 |   const invoke = (response) => requestPairing({ enabled: true, apiKey: "fixture", model: "fixture" }, [item], buildCatalog(facts, [], url, "zh"), "zh", undefined, async () => response);
-L0311 |   await assert.rejects(invoke({ ok: false, status: 429, json: async () => ({}) }), /请求受限/);
-L0312 |   await assert.rejects(invoke({ ok: false, status: 401, json: async () => ({}) }), /请求失败（401）/);
-L0313 |   for (const data of [{ status: "incomplete" }, { status: "failed" }, {}, null]) await assert.rejects(invoke({ ok: true, json: async () => data }), /未完成本批配对/);
-L0314 |   await assert.rejects(invoke({ ok: true, json: async () => ({ status: "completed", output: [{ content: [{ type: "refusal" }] }] }) }), /未提供本批配对/);
-L0315 |   await assert.rejects(invoke({ ok: true, json: async () => ({ status: "completed", output_text: "not json" }) }), /无法校验/);
-L0316 |   await assert.rejects(invoke({ ok: true, json: async () => ({ status: "completed", output_text: '{"items":[]}' }) }), /缺少配对列表/);
-L0317 |   await assert.rejects(invoke({ ok: true, json: async () => { throw new Error("bad JSON"); } }), /无法校验/);
-L0318 | });
-L0319 | 
-L0320 | test("disabled settings fail and an empty candidate list performs no request", async () => {
-L0321 |   const [item] = planFor([field("请填写您的学校名称")]);
-L0322 |   const catalog = buildCatalog(facts, [], url, "zh");
-L0323 |   for (const settings of [{ enabled: false, apiKey: "fixture" }, { enabled: true, apiKey: "" }]) await assert.rejects(requestPairing(settings, [item], catalog, "zh", undefined, () => assert.fail("must not request")), /请先/);
-L0324 |   const result = await requestPairing({ enabled: true, apiKey: "fixture" }, planFor([field("姓名")]), catalog, "zh", undefined, () => assert.fail("must not request"));
-L0325 |   assert.deepEqual(result, { pairs: [] });
-L0326 | });
-L0327 | 
-L0328 | test("high-confidence empty email and salary questions cannot be paired to a phone fact", () => {
-L0329 |   const phoneFacts = factsFromProfile({ phone: "13900007731" }, "zh");
-L0330 |   for (const label of ["邮箱", "期望薪资"]) {
-L0331 |     const [item] = planFor([field(label)], phoneFacts);
-L0332 |     assert.equal(item.answer, ""); assert.equal(item.ruleConfidence, "high");
-L0333 |     assert.equal(pairingCandidates([item]).length, 1);
-L0334 |     const result = accept([pair(item, "contact.phone")], [item], phoneFacts);
-L0335 |     assert.equal(result.accepted.length, 0); assert.match(result.errors[0].reason, /明确的题意/);
-L0336 |     if (label === "期望薪资") assert.equal(item.sensitive, true);
-L0337 |   }
-L0338 | });
-L0339 | 
-L0340 | test("pairing preserves an existing sensitive designation even when its fact intent is ordinary", () => {
-L0341 |   const [item] = planFor([field("请填写您的学校名称")]);
-L0342 |   item.sensitive = true;
-L0343 |   const result = accept([pair(item, "education.master.university.zh")], [item]);
-L0344 |   assert.equal(result.accepted[0].sensitive, true);
-L0345 | });
-L0346 | 
-L0347 | test("unknown repeated experience subjects cannot be supplied by a global alias memory", () => {
-L0348 |   const source = factsFromProfile({ internships: [{ companyZh: "公司甲" }, { companyZh: "公司乙" }] }, "zh");
-L0349 |   const items = planFor([field("公司", { fieldId: "company1", groupId: "internship1", section: "实习经历" }), field("公司", { fieldId: "company2", groupId: "internship2", section: "实习经历" })], source);
-L0350 |   const remembered = memory({ question: "公司名称", entityId: "experience.unknown", answer: "公司甲" });
-L0351 |   const result = accept(items.map((item) => pair(item, null, { source: "memory", memoryId: "m1" })), items, source, [remembered]);
-L0352 |   assert.equal(result.accepted.length, 0); assert.equal(result.errors.length, 2);
-L0353 |   assert.ok(result.errors.every((entry) => /尚未确定/.test(entry.reason)));
-L0354 |   assert.equal(buildCatalog(source, [remembered], url, "zh").memories.length, 0);
-L0355 |   assert.equal(accept(items.map(none), items, source, [remembered]).accepted.length, 2);
-L0356 | });
-L0357 | 
-L0358 | test("a current-salary question cannot borrow an expected-salary memory through a loose rule", () => {
-L0359 |   const [item] = planFor([field("Current salary")], []);
-L0360 |   const remembered = memory({ question: "Expected salary", answer: "面议" });
-L0361 |   const result = accept([pair(item, null, { source: "memory", memoryId: "m1" })], [item], [], [remembered]);
-L0362 |   assert.equal(item.ruleConfidence, "low"); assert.equal(result.accepted.length, 0);
+L0220 |   for (const [label, transform] of [["名", "surname"], ["姓", "given_name"], ["别的题", "surname"], ["last name", "given_name"], ["姓名", "surname"], ["first name (national id)", "given_name"]]) {
+L0221 |     const [item] = planFor([field(label)]);
+L0222 |     assert.equal(accept([pair(item, "identity.full_name.zh", { transform })], [item]).accepted.length, 0);
+L0223 |   }
+L0224 |   const [item] = planFor([field("姓")]);
+L0225 |   assert.equal(accept([pair(item, "contact.email", { transform: "surname" })], [item]).accepted.length, 0);
+L0226 |   for (const label of ["姓氏", "名字", "family name"]) {
+L0227 |     const [part] = planFor([field(label)]);
+L0228 |     assert.equal(accept([pair(part, "identity.full_name.zh")], [part]).accepted.length, 0);
+L0229 |   }
+L0230 | });
+L0231 | 
+L0232 | test("empty facts and invalid local values are rejected", () => {
+L0233 |   const [item] = planFor([field("请填写您的学校名称")]);
+L0234 |   for (const value of ["", null, "   "]) {
+L0235 |     const source = facts.map((fact) => fact.id === "education.master.university.zh" ? { ...fact, value } : fact);
+L0236 |     assert.equal(accept([pair(item, "education.master.university.zh")], [item], source).accepted.length, 0);
+L0237 |   }
+L0238 |   const [email] = planFor([field("请填邮箱", { type: "email" })]);
+L0239 |   assert.equal(accept([pair(email, "contact.email")], [email], [{ ...facts.find((fact) => fact.id === "contact.email"), value: "invalid" }]).accepted.length, 0);
+L0240 | });
+L0241 | 
+L0242 | test("memory pairing uses the locally stored answer and stays under review", () => {
+L0243 |   const [item] = planFor([field("其他技能")]);
+L0244 |   const remembered = memory();
+L0245 |   const result = accept([pair(item, null, { source: "memory", memoryId: remembered.id })], [item], facts, [remembered]);
+L0246 |   assert.equal(result.errors.length, 0); assert.equal(result.accepted[0].answer, remembered.answer);
+L0247 |   assert.equal(result.accepted[0].memoryVersion, remembered.updatedAt); assert.equal(result.accepted[0].status, "review"); assert.equal(result.accepted[0].selected, false);
+L0248 | });
+L0249 | 
+L0250 | test("memory confirmation, language, subject, scope and full question meaning are rechecked locally", () => {
+L0251 |   const [item] = planFor([field("其他技能")]);
+L0252 |   const proposal = pair(item, null, { source: "memory", memoryId: "m1" });
+L0253 |   for (const change of [{ confirmed: false }, { language: "en" }, { entityId: "family.father" }, { scope: "https://example.com/other", scopeVersion: MEMORY_SCOPE_VERSION }, { scope: scopeFor(url) }, { question: "期望薪资" }, { answer: "" }]) {
+L0254 |     assert.equal(accept([proposal], [item], facts, [memory(change)]).accepted.length, 0);
+L0255 |   }
+L0256 |   assert.equal(accept([proposal], [item], facts, []).accepted.length, 0);
+L0257 | });
+L0258 | 
+L0259 | test("memory pairing can reuse a high-confidence local equivalent but rejects low-confidence and school-location aliases", () => {
+L0260 |   const [item] = planFor([field("学校名称", { section: "硕士教育" })], []);
+L0261 |   const remembered = memory({ question: "University", entityId: "education.master", answer: "大学乙" });
+L0262 |   const proposal = pair(item, null, { source: "memory", memoryId: remembered.id });
+L0263 |   assert.equal(accept([proposal], [item], facts, [remembered]).accepted[0].answer, "大学乙");
+L0264 |   const low = { ...item, label: "请填写您的学校名称", ruleConfidence: "low" };
+L0265 |   assert.equal(accept([proposal], [low], facts, [remembered]).accepted.length, 0);
+L0266 |   const wrong = { ...item, label: "学校所在地" };
+L0267 |   assert.equal(accept([{ ...proposal, fieldId: wrong.fieldId }], [wrong], facts, [remembered]).accepted.length, 0);
+L0268 | });
+L0269 | 
+L0270 | test("memory option answers map locally and cannot invent a missing selection", () => {
+L0271 |   const [item] = planFor([field("其他技能", { kind: "select", options: [{ text: "Yes" }, { text: "No" }] })]);
+L0272 |   const proposal = pair(item, null, { source: "memory", memoryId: "m1" });
+L0273 |   assert.equal(accept([proposal], [item], facts, [memory({ answer: "是" })]).accepted[0].answer, "Yes");
+L0274 |   const result = accept([proposal], [item], facts, [memory({ answer: "未知" })]);
+L0275 |   assert.equal(result.errors.length, 1); assert.equal(result.accepted[0].status, "missing");
+L0276 | });
+L0277 | 
+L0278 | test("multiple memory choices require a unique match for every requested option", () => {
+L0279 |   const [item] = planFor([field("其他技能", { kind: "checkboxes", constraints: { multiple: true }, options: [{ text: "Yes" }, { text: "No" }] })]);
+L0280 |   const proposal = pair(item, null, { source: "memory", memoryId: "m1" });
+L0281 |   assert.equal(accept([proposal], [item], facts, [memory({ answer: '["是","否"]' })]).accepted[0].answer, '["Yes","No"]');
+L0282 |   for (const answer of ['["是","Yes"]', '["是","未知"]', "是"]) {
+L0283 |     const result = accept([proposal], [item], facts, [memory({ answer })]);
+L0284 |     assert.equal(result.errors.length, 1); assert.equal(result.accepted[0].status, "missing");
+L0285 |   }
+L0286 | });
+L0287 | 
+L0288 | test("malformed sources, mixed references and transformations are rejected", () => {
+L0289 |   const [item] = planFor([field("请填写您的学校名称")]);
+L0290 |   const good = pair(item, "education.master.university.zh");
+L0291 |   for (const change of [{ source: "invented" }, { transform: "invented" }, { memoryId: "m1" }, { source: "none" }, { source: "memory", memoryId: "m1" }, { transform: undefined }]) assert.equal(accept([{ ...good, ...change }], [item], facts, [memory()]).accepted.length, 0);
+L0292 |   assert.equal(accept([null], [item]).accepted.length, 0);
+L0293 | });
+L0294 | 
+L0295 | test("pairing request uses strict schema, configured model, no storage and a cancellable timeout", async () => {
+L0296 |   const [item] = planFor([field("请填写您的学校名称")]);
+L0297 |   const controller = new AbortController();
+L0298 |   let sent;
+L0299 |   const result = await requestPairing({ enabled: true, apiKey: "fixture", model: "configured-model" }, [item], buildCatalog(facts, [], url, "zh"), "zh", controller.signal, async (endpoint, options) => {
+L0300 |     assert.equal(endpoint, "https://api.openai.com/v1/responses"); assert.equal(options.method, "POST");
+L0301 |     assert.equal(options.headers.Authorization, "Bearer fixture"); assert.ok(options.signal instanceof AbortSignal);
+L0302 |     controller.abort(); assert.equal(options.signal.aborted, true);
+L0303 |     sent = JSON.parse(options.body);
+L0304 |     return { ok: true, json: async () => ({ status: "completed", output: [{ content: [{ type: "output_text", text: '{"pairs":[]}' }] }] }) };
+L0305 |   });
+L0306 |   assert.equal(sent.model, "configured-model"); assert.equal(sent.store, false); assert.equal(sent.max_output_tokens, 2500);
+L0307 |   assert.equal(sent.text.format.name, PAIRING_FORMAT); assert.equal(sent.text.format.strict, true);
+L0308 |   assert.deepEqual(sent.text.format.schema.properties.pairs.items.required, ["fieldId", "source", "factId", "memoryId", "transform"]);
+L0309 |   assert.deepEqual(result, { pairs: [] });
+L0310 | });
+L0311 | 
+L0312 | test("HTTP, incomplete, refusal, malformed JSON and missing lists surface Chinese errors", async () => {
+L0313 |   const [item] = planFor([field("请填写您的学校名称")]);
+L0314 |   const invoke = (response) => requestPairing({ enabled: true, apiKey: "fixture", model: "fixture" }, [item], buildCatalog(facts, [], url, "zh"), "zh", undefined, async () => response);
+L0315 |   await assert.rejects(invoke({ ok: false, status: 429, json: async () => ({}) }), /请求受限/);
+L0316 |   await assert.rejects(invoke({ ok: false, status: 401, json: async () => ({}) }), /请求失败（401）/);
+L0317 |   for (const data of [{ status: "incomplete" }, { status: "failed" }, {}, null]) await assert.rejects(invoke({ ok: true, json: async () => data }), /未完成本批配对/);
+L0318 |   await assert.rejects(invoke({ ok: true, json: async () => ({ status: "completed", output: [{ content: [{ type: "refusal" }] }] }) }), /未提供本批配对/);
+L0319 |   await assert.rejects(invoke({ ok: true, json: async () => ({ status: "completed", output_text: "not json" }) }), /无法校验/);
+L0320 |   await assert.rejects(invoke({ ok: true, json: async () => ({ status: "completed", output_text: '{"items":[]}' }) }), /缺少配对列表/);
+L0321 |   await assert.rejects(invoke({ ok: true, json: async () => { throw new Error("bad JSON"); } }), /无法校验/);
+L0322 | });
+L0323 | 
+L0324 | test("disabled settings fail and an empty candidate list performs no request", async () => {
+L0325 |   const [item] = planFor([field("请填写您的学校名称")]);
+L0326 |   const catalog = buildCatalog(facts, [], url, "zh");
+L0327 |   for (const settings of [{ enabled: false, apiKey: "fixture" }, { enabled: true, apiKey: "" }]) await assert.rejects(requestPairing(settings, [item], catalog, "zh", undefined, () => assert.fail("must not request")), /请先/);
+L0328 |   const result = await requestPairing({ enabled: true, apiKey: "fixture" }, planFor([field("姓名")]), catalog, "zh", undefined, () => assert.fail("must not request"));
+L0329 |   assert.deepEqual(result, { pairs: [] });
+L0330 | });
+L0331 | 
+L0332 | test("high-confidence empty email and salary questions cannot be paired to a phone fact", () => {
+L0333 |   const phoneFacts = factsFromProfile({ phone: "13900007731" }, "zh");
+L0334 |   for (const label of ["邮箱", "期望薪资"]) {
+L0335 |     const [item] = planFor([field(label)], phoneFacts);
+L0336 |     assert.equal(item.answer, ""); assert.equal(item.ruleConfidence, "high");
+L0337 |     assert.equal(pairingCandidates([item]).length, 1);
+L0338 |     const result = accept([pair(item, "contact.phone")], [item], phoneFacts);
+L0339 |     assert.equal(result.accepted.length, 0); assert.match(result.errors[0].reason, /明确的题意/);
+L0340 |     if (label === "期望薪资") assert.equal(item.sensitive, true);
+L0341 |   }
+L0342 | });
+L0343 | 
+L0344 | test("pairing preserves an existing sensitive designation even when its fact intent is ordinary", () => {
+L0345 |   const [item] = planFor([field("请填写您的学校名称")]);
+L0346 |   item.sensitive = true;
+L0347 |   const result = accept([pair(item, "education.master.university.zh")], [item]);
+L0348 |   assert.equal(result.accepted[0].sensitive, true);
+L0349 | });
+L0350 | 
+L0351 | test("unknown repeated experience subjects cannot be supplied by a global alias memory", () => {
+L0352 |   const source = factsFromProfile({ internships: [{ companyZh: "公司甲" }, { companyZh: "公司乙" }] }, "zh");
+L0353 |   // Without an experience heading, page order is no evidence of which internship
+L0354 |   // these blocks are, so they stay unknown (see the auto-binding tests).
+L0355 |   const items = planFor([field("公司", { fieldId: "company1", groupId: "internship1", section: "附加信息" }), field("公司", { fieldId: "company2", groupId: "internship2", section: "附加信息" })], source);
+L0356 |   assert.ok(items.every((item) => item.entityId === "experience.unknown" && !item.answer));
+L0357 |   const remembered = memory({ question: "公司名称", entityId: "experience.unknown", answer: "公司甲" });
+L0358 |   const result = accept(items.map((item) => pair(item, null, { source: "memory", memoryId: "m1" })), items, source, [remembered]);
+L0359 |   assert.equal(result.accepted.length, 0); assert.equal(result.errors.length, 2);
+L0360 |   assert.ok(result.errors.every((entry) => /尚未确定/.test(entry.reason)));
+L0361 |   assert.equal(buildCatalog(source, [remembered], url, "zh").memories.length, 0);
+L0362 |   assert.equal(accept(items.map(none), items, source, [remembered]).accepted.length, 2);
 L0363 | });
 L0364 | 
-L0365 | test("splitting date parts validates the whole source date and cannot invent a missing day", () => {
-L0366 |   for (const [value, datePart] of [["2020-02-31", "year"], ["2020-13", "month"], ["2020-02", "day"]]) {
-L0367 |     const source = [{ id: "education.master.start_date", label: "硕士入学日期", entityId: "education.master", value }];
-L0368 |     const [item] = planFor([field("请填写入学日期", { section: "硕士教育", kind: "select", type: "select-one", datePart, options: [{ text: "2020" }, { text: "13" }, { text: "1" }] })], source);
-L0369 |     const result = accept([pair(item, source[0].id)], [item], source);
-L0370 |     assert.equal(result.accepted.length, 0); assert.match(result.errors[0].reason, /日期资料无效|缺少已确认的日/);
-L0371 |   }
-L0372 |   const source = [{ id: "education.master.start_date", label: "硕士入学日期", entityId: "education.master", value: "2020-02-29" }];
-L0373 |   const [item] = planFor([field("请填写入学日期", { section: "硕士教育", kind: "select", type: "select-one", datePart: "day", options: [{ text: "29" }] })], source);
-L0374 |   assert.equal(accept([pair(item, source[0].id)], [item], source).accepted[0].answer, "29");
-L0375 | });
-L0376 | 
-L0377 | test("rephrased open prose can reuse a confirmed memory but requires a fresh selection", () => {
-L0378 |   const [item] = planFor([field("请举例说明你是如何解决问题的", { kind: "textarea", type: "textarea" })]);
-L0379 |   const remembered = memory({ question: "分享一个克服困难的经历", answer: "已确认的解决问题经历" });
-L0380 |   const raw = { pairs: [{ fieldId: item.fieldId, source: "memory", factId: null, memoryId: remembered.id, transform: "none" }] };
-L0381 |   const result = acceptPairs(raw, [item], facts, [remembered], { url, language: "zh", batchIds: new Set([item.fieldId]) });
-L0382 |   assert.equal(result.errors.length, 0);
-L0383 |   const matched = { ...item, selected: true, selectionExplicit: true, ...result.accepted[0] };
-L0384 |   assert.equal(finalizePreview([matched])[0].selected, false);
-L0385 |   assert.equal(finalizePreview([{ ...matched, selectionExplicit: true, selected: true }])[0].selected, true);
-L0386 |   for (const change of [{ confirmed: false }, { language: "en" }, { entityId: "education.master" }, { question: "期望薪资" }]) {
-L0387 |     const rejected = acceptPairs(raw, [item], facts, [{ ...remembered, ...change }], { url, language: "zh", batchIds: new Set([item.fieldId]) });
-L0388 |     assert.equal(rejected.accepted.length, 0);
-L0389 |   }
-L0390 | });
+L0365 | test("a current-salary question cannot borrow an expected-salary memory through a loose rule", () => {
+L0366 |   const [item] = planFor([field("Current salary")], []);
+L0367 |   const remembered = memory({ question: "Expected salary", answer: "面议" });
+L0368 |   const result = accept([pair(item, null, { source: "memory", memoryId: "m1" })], [item], [], [remembered]);
+L0369 |   assert.equal(item.ruleConfidence, "low"); assert.equal(result.accepted.length, 0);
+L0370 | });
+L0371 | 
+L0372 | test("splitting date parts validates the whole source date and cannot invent a missing day", () => {
+L0373 |   for (const [value, datePart] of [["2020-02-31", "year"], ["2020-13", "month"], ["2020-02", "day"]]) {
+L0374 |     const source = [{ id: "education.master.start_date", label: "硕士入学日期", entityId: "education.master", value }];
+L0375 |     const [item] = planFor([field("请填写入学日期", { section: "硕士教育", kind: "select", type: "select-one", datePart, options: [{ text: "2020" }, { text: "13" }, { text: "1" }] })], source);
+L0376 |     const result = accept([pair(item, source[0].id)], [item], source);
+L0377 |     assert.equal(result.accepted.length, 0); assert.match(result.errors[0].reason, /日期资料无效|缺少已确认的日/);
+L0378 |   }
+L0379 |   const source = [{ id: "education.master.start_date", label: "硕士入学日期", entityId: "education.master", value: "2020-02-29" }];
+L0380 |   const [item] = planFor([field("请填写入学日期", { section: "硕士教育", kind: "select", type: "select-one", datePart: "day", options: [{ text: "29" }] })], source);
+L0381 |   assert.equal(accept([pair(item, source[0].id)], [item], source).accepted[0].answer, "29");
+L0382 | });
+L0383 | 
+L0384 | test("rephrased open prose can reuse a confirmed memory but requires a fresh selection", () => {
+L0385 |   const [item] = planFor([field("请举例说明你是如何解决问题的", { kind: "textarea", type: "textarea" })]);
+L0386 |   const remembered = memory({ question: "分享一个克服困难的经历", answer: "已确认的解决问题经历" });
+L0387 |   const raw = { pairs: [{ fieldId: item.fieldId, source: "memory", factId: null, memoryId: remembered.id, transform: "none" }] };
+L0388 |   const result = acceptPairs(raw, [item], facts, [remembered], { url, language: "zh", batchIds: new Set([item.fieldId]) });
+L0389 |   assert.equal(result.errors.length, 0);
+L0390 |   const matched = { ...item, selected: true, selectionExplicit: true, ...result.accepted[0] };
+L0391 |   assert.equal(finalizePreview([matched])[0].selected, false);
+L0392 |   assert.equal(finalizePreview([{ ...matched, selectionExplicit: true, selected: true }])[0].selected, true);
+L0393 |   for (const change of [{ confirmed: false }, { language: "en" }, { entityId: "education.master" }, { question: "期望薪资" }]) {
+L0394 |     const rejected = acceptPairs(raw, [item], facts, [{ ...remembered, ...change }], { url, language: "zh", batchIds: new Set([item.fieldId]) });
+L0395 |     assert.equal(rejected.accepted.length, 0);
+L0396 |   }
+L0397 | });
+L0398 | 
+L0399 | test("AI memory pairing cannot bypass name-language or salary qualification guards", () => {
+L0400 |   for (const [question, label] of [["英文姓名", "中文姓名"], ["姓名（英文）", "姓名"], ["期望月薪", "期望年薪"], ["期望薪资", "期望年薪"],
+L0401 |     ["期望年薪（税前）", "期望年薪（税后）"], ["期望年薪（人民币）", "期望年薪（港币）"], ["期望年薪（万元）", "期望年薪（元）"]]) {
+L0402 |     const [item] = planFor([field(label)], []);
+L0403 |     const remembered = memory({ question, answer: "20000" });
+L0404 |     const result = accept([pair(item, null, { source: "memory", memoryId: remembered.id })], [item], [], [remembered]);
+L0405 |     assert.equal(result.accepted.length, 0, `${question} must not answer ${label}`);
+L0406 |   }
+L0407 |   const [same] = planFor([field("期望年薪（税前，人民币元）")], []);
+L0408 |   const remembered = memory({ question: same.label, answer: "20000" });
+L0409 |   assert.equal(accept([pair(same, null, { source: "memory", memoryId: remembered.id })], [same], [], [remembered]).accepted[0].answer, "20000");
+L0410 | });
+L0411 | 
+L0412 | test("AI fact pairing cannot supply unqualified salary units or the wrong requested name language", () => {
+L0413 |   const source = factsFromProfile({ fullNameZh: "林示例", commonAnswers: { expectedSalary: { zh: "20000" } } }, "zh");
+L0414 |   for (const [label, factId] of [["期望年薪", "common_answer.expectedSalary.zh"], ["期望薪资（税前年薪，万元）", "common_answer.expectedSalary.zh"], ["英文姓名", "identity.full_name.zh"]]) {
+L0415 |     const [item] = planFor([field(label)], source);
+L0416 |     assert.equal(accept([pair(item, factId)], [item], source).accepted.length, 0);
+L0417 |   }
+L0418 |   const qualified = factsFromProfile({ commonAnswers: { expectedSalary: { zh: "240000元/年" } } }, "zh");
+L0419 |   const [base] = planFor([field("期望年薪")], []);
+L0420 |   assert.equal(accept([pair(base, "common_answer.expectedSalary.zh")], [base], qualified).accepted[0].answer, "240000元/年");
+L0421 | });
 
 ========================================================================
 FILE: application-tracker-extension/test/aiProfileMemory.test.js
@@ -1336,510 +1367,3 @@ L0200 |
 L0201 | 
 L0202 | test("versions ignore storage object key ordering but preserve meaningful changes", () => {
 L0203 |   assert.equal(versionOf([{ id: "m", metadata: { b: 2, a: 1 }, answer: "A" }]), versionOf([{ answer: "A", metadata: { a: 1, b: 2 }, id: "m" }]));
-L0204 |   assert.notEqual(versionOf([{ id: "m", answer: "A" }]), versionOf([{ id: "m", answer: "B" }]));
-L0205 | });
-
-========================================================================
-FILE: application-tracker-extension/test/backup.test.js
-SHA256: 7f42e1017009f0eb08bb7aec3de279e3a9d3dc20a11b369dcf0e12ec18bcfecd
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { createBackup, validateBackup, prepareRestore } from "../src/backup.js";
-L0004 | import { createRecord } from "../src/model.js";
-L0005 | 
-L0006 | const now = "2026-09-20T12:00:00Z";
-L0007 | const record = (id, notes = "") => ({ ...createRecord({ company: "示例公司", role: "分析师", source: "company_portal", portalLink: `https://example.com/apply?id=${id}`, appliedDate: "2026-09-20", status: "applied", notes }, now), id });
-L0008 | const memory = (id, answer = "示例答案") => ({ id, question: "其他技能", answer, language: "zh", entityId: "self", scope: "https://example.com/apply?id=1", scopeVersion: 2, confirmed: true, origin: "user_confirmed", updatedAt: now, history: [] });
-L0009 | const state = (overrides = {}) => ({ records: [], profile: {}, memories: [], legacyMemories: [], legacyMemoryBackup: [], ...overrides });
-L0010 | 
-L0011 | test("full backup round-trips records, profile, scopes and both legacy stores without credentials", () => {
-L0012 |   const original = state({ records: [record("one")], profile: { fullNameZh: "测试用户", internships: [{ companyZh: "示例公司" }], apiKey: "SECRET" }, memories: [memory("m1")], legacyMemories: [memory("old")], legacyMemoryBackup: [memory("original")], apiKey: "SECRET", settings: { apiKey: "SECRET" } });
-L0013 |   const backup = createBackup(original, now);
-L0014 |   assert.equal(JSON.stringify(backup).includes("SECRET"), false);
-L0015 |   const checked = validateBackup(JSON.parse(JSON.stringify(backup)));
-L0016 |   assert.deepEqual(checked.data.records, original.records);
-L0017 |   assert.equal(checked.data.profile.fullNameZh, "测试用户");
-L0018 |   assert.equal(checked.data.memories[0].scope, "https://example.com/apply?id=1");
-L0019 |   assert.equal(checked.data.memories[0].scopeVersion, 2);
-L0020 |   assert.equal(checked.data.legacyMemoryBackup[0].id, "original");
-L0021 | });
-L0022 | 
-L0023 | test("validation rejects unexpected settings, incompatible versions and broken records before restore", () => {
-L0024 |   const good = createBackup(state({ records: [record("one")] }), now);
-L0025 |   assert.throws(() => validateBackup({ ...good, settings: { apiKey: "SECRET" } }), /未知字段/);
-L0026 |   assert.throws(() => validateBackup({ ...good, schemaVersion: 999 }), /版本/);
-L0027 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, profile: { apiKey: "SECRET" } } }), /未知字段/);
-L0028 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, records: [{ ...good.data.records[0], appliedDate: "2026-02-30" }] } }), /日期/);
-L0029 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, records: [...good.data.records, ...good.data.records] } }), /重复 ID/);
-L0030 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, records: [{ ...good.data.records[0], portalLink: "javascript:alert(1)" }] } }), /http/);
-L0031 | });
-L0032 | 
-L0033 | test("malformed or incomplete confirmed memories cannot be imported", () => {
-L0034 |   const good = createBackup(state(), now);
-L0035 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, memories: [{ ...memory("m"), entityId: "" }] } }), /主体/);
-L0036 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, memories: [{ ...memory("m"), language: "other" }] } }), /语言/);
-L0037 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, profile: { internships: "unexpected" } } }), /实习经历/);
-L0038 | });
-L0039 | 
-L0040 | test("merge keeps current IDs and profile and leaves imported memories unconfirmed when profiles differ", () => {
-L0041 |   const current = state({ records: [record("one", "最新备注")], profile: { fullNameZh: "当前资料" }, memories: [memory("m1", "最新答案")] });
-L0042 |   const incoming = createBackup(state({ records: [record("one", "旧备注"), record("two")], profile: { fullNameZh: "备份资料" }, memories: [memory("m1", "旧答案"), memory("m2")] }), now);
-L0043 |   const restored = prepareRestore(current, incoming, "merge");
-L0044 |   assert.equal(restored.data.records.length, 2);
-L0045 |   assert.equal(restored.data.records[0].notes, "最新备注");
-L0046 |   assert.equal(restored.data.profile.fullNameZh, "当前资料");
-L0047 |   assert.equal(restored.data.memories[0].answer, "最新答案");
-L0048 |   assert.equal(restored.data.memories[1].confirmed, false);
-L0049 |   assert.equal(restored.summary.conflictCount, 2);
-L0050 |   assert.equal(restored.summary.profileConflict, true);
-L0051 | });
-L0052 | 
-L0053 | test("replace restores all data while a version-2 partial backup preserves current records", () => {
-L0054 |   const current = state({ records: [record("current")], profile: { fullNameZh: "当前资料" }, legacyMemoryBackup: [memory("historical")] });
-L0055 |   const incoming = createBackup(state({ records: [record("backup")], profile: { fullNameZh: "备份资料" }, memories: [memory("m1")] }), now);
-L0056 |   const full = prepareRestore(current, incoming, "replace");
-L0057 |   assert.deepEqual(full.data, incoming.data);
-L0058 |   const old = { schemaVersion: 2, exportedAt: now, profile: { fullNameZh: "旧版资料" }, memories: [memory("old")], legacyMemories: [] };
-L0059 |   const partial = prepareRestore(current, old, "replace");
-L0060 |   assert.equal(partial.summary.partial, true);
-L0061 |   assert.equal(partial.data.records[0].id, "current");
-L0062 |   assert.equal(partial.data.profile.fullNameZh, "旧版资料");
-L0063 |   assert.equal(partial.data.legacyMemoryBackup[0].id, "historical");
-L0064 | });
-L0065 | 
-L0066 | test("text referral references round-trip and do not block restore previews", () => {
-L0067 |   const current = state({ records: [{ ...record("referral"), portalLink: "微信内推", source: "referral" }] });
-L0068 |   const backup = createBackup(current, now);
-L0069 |   assert.equal(validateBackup(backup).data.records[0].portalLink, "微信内推");
-L0070 |   const incoming = createBackup(state({ records: [record("new")] }), now);
-L0071 |   assert.equal(prepareRestore(current, incoming, "merge").data.records.length, 2);
-L0072 |   assert.equal(prepareRestore(current, incoming, "replace").data.records[0].id, "new");
-L0073 | });
-
-========================================================================
-FILE: application-tracker-extension/test/board.test.js
-SHA256: 481984ef56f73ebe9400409ab9aa163261013450ce3e97e2ef49b1136d035699
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { BOARD_COLUMNS, groupRecordsForBoard } from "../src/board.js";
-L0004 | 
-L0005 | test("BOARD_COLUMNS keeps the intended kanban order", () => {
-L0006 |   assert.deepEqual(BOARD_COLUMNS.map((column) => column.key), [
-L0007 |     "applied",
-L0008 |     "assessment",
-L0009 |     "interview",
-L0010 |     "offer",
-L0011 |     "rejected",
-L0012 |     "on_hold"
-L0013 |   ]);
-L0014 | });
-L0015 | 
-L0016 | test("groupRecordsForBoard groups records by job progress stage", () => {
-L0017 |   const grouped = groupRecordsForBoard([
-L0018 |     { id: "1", status: "applied" },
-L0019 |     { id: "2", status: "oa" },
-L0020 |     { id: "3", status: "first_interview" },
-L0021 |     { id: "4", status: "second_interview" },
-L0022 |     { id: "5", status: "final_interview" },
-L0023 |     { id: "6", status: "offer" },
-L0024 |     { id: "7", status: "rejected" },
-L0025 |     { id: "8", status: "withdrawn" },
-L0026 |     { id: "9", status: "on_hold" }
-L0027 |   ]);
-L0028 | 
-L0029 |   assert.deepEqual(grouped.applied.map((record) => record.id), ["1"]);
-L0030 |   assert.deepEqual(grouped.assessment.map((record) => record.id), ["2"]);
-L0031 |   assert.deepEqual(grouped.interview.map((record) => record.id), ["3", "4", "5"]);
-L0032 |   assert.deepEqual(grouped.offer.map((record) => record.id), ["6"]);
-L0033 |   assert.deepEqual(grouped.rejected.map((record) => record.id), ["7", "8"]);
-L0034 |   assert.deepEqual(grouped.on_hold.map((record) => record.id), ["9"]);
-L0035 | });
-
-========================================================================
-FILE: application-tracker-extension/test/bulk.test.js
-SHA256: 2b4374491279ca478dfdaa68c3bccfce1c5adca27103e84d8f8c75b67b64058f
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import {
-L0004 |   getBulkSelectionState,
-L0005 |   getSelectedVisibleIds,
-L0006 |   toggleAllVisibleIds
-L0007 | } from "../src/bulk.js";
-L0008 | 
-L0009 | test("getSelectedVisibleIds returns selected ids that are currently visible", () => {
-L0010 |   const selectedIds = new Set(["1", "3", "hidden"]);
-L0011 |   const visibleRecords = [{ id: "1" }, { id: "2" }, { id: "3" }];
-L0012 | 
-L0013 |   assert.deepEqual(getSelectedVisibleIds(selectedIds, visibleRecords), ["1", "3"]);
-L0014 | });
-L0015 | 
-L0016 | test("getBulkSelectionState detects unchecked, checked, and indeterminate", () => {
-L0017 |   assert.deepEqual(getBulkSelectionState(new Set(), [{ id: "1" }, { id: "2" }]), {
-L0018 |     checked: false,
-L0019 |     indeterminate: false,
-L0020 |     count: 0
-L0021 |   });
-L0022 | 
-L0023 |   assert.deepEqual(getBulkSelectionState(new Set(["1"]), [{ id: "1" }, { id: "2" }]), {
-L0024 |     checked: false,
-L0025 |     indeterminate: true,
-L0026 |     count: 1
-L0027 |   });
-L0028 | 
-L0029 |   assert.deepEqual(getBulkSelectionState(new Set(["1", "2"]), [{ id: "1" }, { id: "2" }]), {
-L0030 |     checked: true,
-L0031 |     indeterminate: false,
-L0032 |     count: 2
-L0033 |   });
-L0034 | });
-L0035 | 
-L0036 | test("toggleAllVisibleIds selects or clears visible ids without touching hidden ids", () => {
-L0037 |   const visibleRecords = [{ id: "1" }, { id: "2" }];
-L0038 |   const selectedIds = new Set(["hidden"]);
-L0039 | 
-L0040 |   assert.deepEqual([...toggleAllVisibleIds(selectedIds, visibleRecords, true)].sort(), ["1", "2", "hidden"]);
-L0041 |   assert.deepEqual([...toggleAllVisibleIds(new Set(["1", "2", "hidden"]), visibleRecords, false)], ["hidden"]);
-L0042 | });
-
-========================================================================
-FILE: application-tracker-extension/test/commonAnswers.test.js
-SHA256: b4185ea429ac99dcc8e8df89e66ce3470280acfde5fd6a950adc437ccf7719b9
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { buildApplicationInfoGroups } from "../src/applicationInfo.js";
-L0004 | import { emptyProfile, normalizeProfile } from "../src/profile.js";
-L0005 | 
-L0006 | test("normalizeProfile stores common application answers in Chinese and English", () => {
-L0007 |   const profile = normalizeProfile({
-L0008 |     commonAnswers: {
-L0009 |       visaSponsorship: { zh: " 不需要 ", en: " No " },
-L0010 |       rightToWork: { zh: " 有香港工作资格 ", en: " Authorized to work in Hong Kong " },
-L0011 |       expectedSalary: { zh: " 面议 ", en: " Negotiable " },
-L0012 |       earliestStartDate: { zh: " 2026-08 ", en: " August 2026 " },
-L0013 |       currentLocation: { zh: " 香港 ", en: " Hong Kong " },
-L0014 |       relocation: { zh: " 愿意 ", en: " Yes " },
-L0015 |       languageAbility: { zh: " 普通话、英语、粤语 ", en: " Mandarin, English, Cantonese " },
-L0016 |       whyRole: { zh: " 我对岗位感兴趣。 ", en: " I am interested in this role. " },
-L0017 |       whyCompany: { zh: " 我认可公司业务。 ", en: " I am interested in the company. " },
-L0018 |       selfIntroduction: { zh: " 我是金融学生。 ", en: " I am a finance student. " }
-L0019 |     }
-L0020 |   });
-L0021 | 
-L0022 |   assert.deepEqual(profile.commonAnswers.visaSponsorship, { zh: "不需要", en: "No" });
-L0023 |   assert.deepEqual(profile.commonAnswers.languageAbility, { zh: "普通话、英语、粤语", en: "Mandarin, English, Cantonese" });
-L0024 | });
-L0025 | 
-L0026 | test("emptyProfile includes empty common application answers", () => {
-L0027 |   const profile = emptyProfile();
-L0028 | 
-L0029 |   assert.equal(profile.commonAnswers.visaSponsorship.en, "");
-L0030 |   assert.equal(profile.commonAnswers.rightToWork.zh, "");
-L0031 |   assert.equal(profile.commonAnswers.selfIntroduction.en, "");
-L0032 | });
-L0033 | 
-L0034 | test("buildApplicationInfoGroups shows common answers in both language groups", () => {
-L0035 |   const groups = buildApplicationInfoGroups({
-L0036 |     ...emptyProfile(),
-L0037 |     commonAnswers: {
-L0038 |       visaSponsorship: { zh: "不需要", en: "No" },
-L0039 |       rightToWork: { zh: "有香港工作资格", en: "Authorized to work in Hong Kong" },
-L0040 |       expectedSalary: { zh: "面议", en: "Negotiable" }
-L0041 |     }
-L0042 |   });
-L0043 | 
-L0044 |   const chineseCommon = groups[0].sections.find((section) => section.title === "常见申请问题");
-L0045 |   const englishCommon = groups[1].sections.find((section) => section.title === "Common Application Questions");
-L0046 | 
-L0047 |   assert.equal(chineseCommon.items.find((item) => item.label === "是否需要签证赞助").value, "不需要");
-L0048 |   assert.equal(englishCommon.items.find((item) => item.label === "Visa Sponsorship").value, "No");
-L0049 |   assert.equal(englishCommon.items.find((item) => item.label === "Expected Salary").value, "Negotiable");
-L0050 | });
-
-========================================================================
-FILE: application-tracker-extension/test/dateFormat.test.js
-SHA256: abef6f3e07fed7900331d2ef28824c81c8807aa7c926997b2475284bcfa4f1d7
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { readFile } from "node:fs/promises";
-L0004 | import { normalizeDateFormat, parseDateValue, formatDateValue, validateDateValue } from "../src/assistant/dateValue.js";
-L0005 | import { answerForFact } from "../src/assistant/planner.js";
-L0006 | 
-L0007 | test("date hints keep only their date tokens", () => {
-L0008 |   for (const [hint, expected] of [
-L0009 |     ["YYYY-MM", "YYYY-MM"], ["yyyy-MM-dd", "YYYY-MM-DD"], ["yyyy.MM", "YYYY.MM"], ["yyyy-mm-dd", "YYYY-MM-DD"],
-L0010 |     ["入学时间(YYYY-MM)", "YYYY-MM"], ["Start Date (YYYY-MM)", "YYYY-MM"], ["YYYY年MM月", "YYYY年MM月"],
-L0011 |     ["DD/MM/YYYY", "DD/MM/YYYY"], ["yyyy-MM-dd HH:mm", "YYYY-MM-DD"], ["My YYYY.MM field", "YYYY.MM"], ["Start Date", ""], ["请选择日期", ""]
-L0012 |   ]) assert.equal(normalizeDateFormat(hint), expected, hint);
-L0013 | });
-L0014 | 
-L0015 | test("date parsing and output retain precision across site hints", () => {
-L0016 |   assert.equal(formatDateValue("2020-09", "My yyyy.mm field"), "2020.09");
-L0017 |   assert.equal(formatDateValue("2020-09", "Start Date"), "2020-09");
-L0018 |   assert.equal(formatDateValue("15/09/2020", "Start Date (dd/mm/yyyy)"), "15/09/2020");
-L0019 |   assert.equal(parseDateValue("1900-02-29"), null);
-L0020 |   assert.deepEqual(parseDateValue("0004-02-29"), { year: 4, month: 2, day: 29 });
-L0021 | });
-L0022 | 
-L0023 | test("serialized page date helpers stay identical to the planner helpers", async () => {
-L0024 |   const source = await readFile(new URL("../src/assistant/pageBridge.js", import.meta.url), "utf8");
-L0025 |   for (const helper of [normalizeDateFormat, parseDateValue, formatDateValue]) assert.ok(source.includes(helper.toString()), helper.name);
-L0026 | });
-L0027 | 
-L0028 | test("month facts follow the site format instead of copying placeholder text", () => {
-L0029 |   const field = (dateFormat) => ({ kind: "date", type: "text", supported: true, dateFormat, dateRange: false, constraints: {}, options: [] });
-L0030 |   assert.equal(answerForFact(field("入学时间(YYYY-MM)"), "2020-09"), "2020-09");
-L0031 |   assert.equal(answerForFact(field("Start Date (YYYY-MM)"), "2020.09"), "2020-09");
-L0032 |   assert.equal(answerForFact(field("yyyy.MM"), "2020-09"), "2020.09");
-L0033 |   assert.equal(validateDateValue(field("入学时间(YYYY-MM)"), "2020-09"), "");
-L0034 | });
-
-========================================================================
-FILE: application-tracker-extension/test/dateUtils.test.js
-SHA256: da22a4196861d0c582216cc10ec63921418b7267f8004f97224ed10d38a00180
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { spawnSync } from "node:child_process";
-L0004 | import { classifyNextActionDate, toDateInputValue } from "../src/dateUtils.js";
-L0005 | 
-L0006 | test("classifyNextActionDate ignores empty dates", () => {
-L0007 |   assert.equal(classifyNextActionDate("", "2026-06-02"), "none");
-L0008 | });
-L0009 | 
-L0010 | test("classifyNextActionDate detects overdue dates", () => {
-L0011 |   assert.equal(classifyNextActionDate("2026-06-01", "2026-06-02"), "overdue");
-L0012 | });
-L0013 | 
-L0014 | test("classifyNextActionDate detects today and next three days", () => {
-L0015 |   assert.equal(classifyNextActionDate("2026-06-02", "2026-06-02"), "upcoming");
-L0016 |   assert.equal(classifyNextActionDate("2026-06-05", "2026-06-02"), "upcoming");
-L0017 | });
-L0018 | 
-L0019 | test("classifyNextActionDate ignores dates beyond three days", () => {
-L0020 |   assert.equal(classifyNextActionDate("2026-06-06", "2026-06-02"), "none");
-L0021 | });
-L0022 | 
-L0023 | test("toDateInputValue returns YYYY-MM-DD", () => {
-L0024 |   assert.equal(toDateInputValue(new Date(2026, 5, 2, 23, 10)), "2026-06-02");
-L0025 | });
-L0026 | 
-L0027 | test("Shanghai midnight uses the local day for drafts and overdue classification", () => {
-L0028 |   const dates = new URL("../src/dateUtils.js", import.meta.url).href;
-L0029 |   const model = new URL("../src/model.js", import.meta.url).href;
-L0030 |   const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
-L0031 |     import assert from "node:assert/strict";
-L0032 |     import { toDateInputValue, classifyNextActionDate } from ${JSON.stringify(dates)};
-L0033 |     import { todayString } from ${JSON.stringify(model)};
-L0034 |     const now = new Date("2026-09-20T16:05:00Z");
-L0035 |     assert.equal(now.getHours(), 0);
-L0036 |     assert.equal(toDateInputValue(now), "2026-09-21");
-L0037 |     assert.equal(todayString(now), "2026-09-21");
-L0038 |     assert.equal(classifyNextActionDate("2026-09-20", toDateInputValue(now)), "overdue");
-L0039 |   `], { encoding: "utf8", env: { ...process.env, TZ: "Asia/Shanghai" } });
-L0040 |   assert.equal(result.status, 0, result.stderr);
-L0041 | });
-L0042 | 
-L0043 | test("invalid calendar dates do not produce misleading follow-up highlights", () => {
-L0044 |   assert.equal(classifyNextActionDate("2026-02-30", "2026-03-01"), "none");
-L0045 | });
-
-========================================================================
-FILE: application-tracker-extension/test/dateValue.test.js
-SHA256: 4bb0be7e59968fb108193a45fe20fcfb407f6f27a80f610d1e450040ea6bdb66
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { parseDateValue, formatDateValue, validateDateValue } from "../src/assistant/dateValue.js";
-L0004 | 
-L0005 | test("dates validate calendar days and preserve month precision", () => {
-L0006 |   for (const value of ["2022-09", "2022/09", "2022年09月"]) assert.deepEqual(parseDateValue(value), { year: 2022, month: 9, day: null });
-L0007 |   assert.equal(formatDateValue("2022-09", "yyyy-MM"), "2022-09");
-L0008 |   assert.equal(formatDateValue("2022-09", "YYYY年MM月"), "2022年09月");
-L0009 |   assert.equal(formatDateValue("2022-09", "YYYY/MM"), "2022/09");
-L0010 |   assert.equal(formatDateValue("2022-09", "YYYY-MM-DD"), "");
-L0011 |   assert.equal(formatDateValue("2022-09", "YYYY-MM-DD", { allowDefaultDay: true }), "2022-09-01");
-L0012 |   for (const invalid of ["2023-02-29", "2024-02-30", "2026-04-31", "2026-13", "2026-00", "2026-09-00", "invalid"]) assert.equal(parseDateValue(invalid), null, invalid);
-L0013 |   assert.equal(formatDateValue("2024-02-29", "DD/MM/YYYY"), "29/02/2024");
-L0014 |   assert.equal(validateDateValue({ dateFormat: "DD/MM/YYYY" }, "29/02/2024"), "");
-L0015 | });
-L0016 | 
-L0017 | test("range validation checks both ends, format and chronological order", () => {
-L0018 |   const field = { dateRange: true, dateFormat: "YYYY-MM" };
-L0019 |   assert.equal(validateDateValue(field, '["2022-09","2023-06"]'), "");
-L0020 |   for (const value of ['["2023-06","2022-09"]', '["2022-09"]', '["2022-09","2023-13"]', '["2022/09","2023/06"]', '2022-09']) assert.ok(validateDateValue(field, value), value);
-L0021 |   assert.ok(validateDateValue({ type: "date" }, "2022-09"));
-L0022 | });
-
-========================================================================
-FILE: application-tracker-extension/test/duplicates.test.js
-SHA256: 6bebf36213d8e4119ac64e2fb0b09f40115e8f4bac6769b4a848e23542c744bb
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { findPotentialDuplicate } from "../src/duplicates.js";
-L0004 | 
-L0005 | test("findPotentialDuplicate detects matching portal link", () => {
-L0006 |   const duplicate = findPotentialDuplicate({
-L0007 |     company: "Other",
-L0008 |     role: "Other",
-L0009 |     portalLink: "https://example.com/job"
-L0010 |   }, [
-L0011 |     {
-L0012 |       id: "1",
-L0013 |       company: "Acme",
-L0014 |       role: "Analyst",
-L0015 |       portalLink: "https://example.com/job"
-L0016 |     }
-L0017 |   ]);
-L0018 | 
-L0019 |   assert.deepEqual(duplicate, {
-L0020 |     reason: "portalLink",
-L0021 |     record: {
-L0022 |       id: "1",
-L0023 |       company: "Acme",
-L0024 |       role: "Analyst",
-L0025 |       portalLink: "https://example.com/job"
-L0026 |     }
-L0027 |   });
-L0028 | });
-L0029 | 
-L0030 | test("findPotentialDuplicate detects matching company and role case-insensitively", () => {
-L0031 |   const duplicate = findPotentialDuplicate({
-L0032 |     company: " acme ",
-L0033 |     role: "analyst",
-L0034 |     portalLink: "https://example.com/new"
-L0035 |   }, [
-L0036 |     {
-L0037 |       id: "1",
-L0038 |       company: "Acme",
-L0039 |       role: "Analyst",
-L0040 |       portalLink: "https://example.com/job"
-L0041 |     }
-L0042 |   ]);
-L0043 | 
-L0044 |   assert.equal(duplicate.reason, "companyRole");
-L0045 |   assert.equal(duplicate.record.id, "1");
-L0046 | });
-L0047 | 
-L0048 | test("findPotentialDuplicate ignores current edited record", () => {
-L0049 |   const duplicate = findPotentialDuplicate({
-L0050 |     id: "1",
-L0051 |     company: "Acme",
-L0052 |     role: "Analyst",
-L0053 |     portalLink: "https://example.com/job"
-L0054 |   }, [
-L0055 |     {
-L0056 |       id: "1",
-L0057 |       company: "Acme",
-L0058 |       role: "Analyst",
-L0059 |       portalLink: "https://example.com/job"
-L0060 |     }
-L0061 |   ]);
-L0062 | 
-L0063 |   assert.equal(duplicate, null);
-L0064 | });
-
-========================================================================
-FILE: application-tracker-extension/test/excel.test.js
-SHA256: 4ef082bf7a57649058fc480d6f65b512071391c29884c079d2e0ab2ce01ef62c
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { createRecord } from "../src/model.js";
-L0004 | import {
-L0005 |   buildPreImportBackupFilename,
-L0006 |   buildWorkbookSheets,
-L0007 |   EXPORT_COLUMNS,
-L0008 |   recordsToDisplayRows,
-L0009 |   recordsToExportRows,
-L0010 |   rowsToImportedRecords,
-L0011 |   workbookToImportedRecords
-L0012 | } from "../src/excel.js";
-L0013 | 
-L0014 | test("recordsToExportRows includes all required export columns", () => {
-L0015 |   const rows = recordsToExportRows([{
-L0016 |     id: "id-1",
-L0017 |     company: "Acme",
-L0018 |     role: "Analyst",
-L0019 |     base: "London",
-L0020 |     portalLink: "https://example.com/job",
-L0021 |     pageTitle: "Analyst - Acme",
-L0022 |     source: "company_portal",
-L0023 |     appliedDate: "2026-06-02",
-L0024 |     status: "applied",
-L0025 |     statusHistory: [{ status: "applied", date: "2026-06-02T10:00:00.000Z" }],
-L0026 |     nextActionDate: "2026-06-05",
-L0027 |     jdText: "JD",
-L0028 |     notes: "Notes",
-L0029 |     createdAt: "2026-06-02T10:00:00.000Z",
-L0030 |     updatedAt: "2026-06-02T10:00:00.000Z"
-L0031 |   }]);
-L0032 | 
-L0033 |   assert.deepEqual(Object.keys(rows[0]), EXPORT_COLUMNS);
-L0034 |   assert.equal(rows[0].statusHistory, "[{\"status\":\"applied\",\"date\":\"2026-06-02T10:00:00.000Z\"}]");
-L0035 | });
-L0036 | 
-L0037 | test("recordsToDisplayRows uses readable Chinese headers and labels", () => {
-L0038 |   const rows = recordsToDisplayRows([{
-L0039 |     id: "id-1",
-L0040 |     company: "Acme",
-L0041 |     role: "Analyst",
-L0042 |     base: "London",
-L0043 |     portalLink: "https://example.com/job",
-L0044 |     pageTitle: "Analyst - Acme",
-L0045 |     source: "company_portal",
-L0046 |     appliedDate: "2026-06-02",
-L0047 |     status: "oa",
-L0048 |     statusHistory: [{ status: "applied", date: "2026-06-02T10:00:00.000Z" }],
-L0049 |     nextActionDate: "2026-06-05",
-L0050 |     jdText: "JD",
-L0051 |     notes: "Notes",
-L0052 |     createdAt: "2026-06-02T10:00:00.000Z",
-L0053 |     updatedAt: "2026-06-02T10:00:00.000Z"
-L0054 |   }]);
-L0055 | 
-L0056 |   assert.deepEqual(Object.keys(rows[0]), [
-L0057 |     "公司",
-L0058 |     "岗位",
-L0059 |     "Base 地",
-L0060 |     "当前进度",
-L0061 |     "投递日期",
-L0062 |     "下次跟进",
-L0063 |     "投递来源",
-L0064 |     "Portal 链接",
-L0065 |     "网页标题",
-L0066 |     "JD 原文或要点",
-L0067 |     "备注",
-L0068 |     "进度时间线",
-L0069 |     "创建时间",
-L0070 |     "更新时间",
-L0071 |     "记录 ID"
-L0072 |   ]);
-L0073 |   assert.equal(rows[0]["当前进度"], "OA / 笔试 / Online Assessment");
-L0074 |   assert.equal(rows[0]["投递来源"], "公司官网 / Portal");
-L0075 | });
-L0076 | 
-L0077 | test("rowsToImportedRecords validates required columns", () => {
-L0078 |   assert.throws(() => rowsToImportedRecords([{ company: "Acme" }]), /Missing required column: id/);
-L0079 | });
-L0080 | 
-L0081 | test("rowsToImportedRecords normalizes exported rows", () => {
-L0082 |   const [record] = rowsToImportedRecords([{
-L0083 |     id: "id-1",
-L0084 |     company: "Acme",
-L0085 |     role: "Analyst",
-L0086 |     base: "London",
-L0087 |     portalLink: "https://example.com/job",
-L0088 |     pageTitle: "Analyst - Acme",
-L0089 |     source: "company_portal",
-L0090 |     appliedDate: "2026-06-02",
-L0091 |     status: "applied",
-L0092 |     statusHistory: "[{\"status\":\"applied\",\"date\":\"2026-06-02T10:00:00.000Z\"}]",
-L0093 |     nextActionDate: "",
-L0094 |     jdText: "",
-L0095 |     notes: "",
-L0096 |     createdAt: "2026-06-02T10:00:00.000Z",
-L0097 |     updatedAt: "2026-06-02T10:00:00.000Z"
-L0098 |   }]);
-L0099 | 
-L0100 |   assert.equal(record.id, "id-1");
-L0101 |   assert.equal(record.statusHistory.length, 1);
-L0102 |   assert.equal(record.source, "company_portal");
-L0103 | });
-L0104 | 

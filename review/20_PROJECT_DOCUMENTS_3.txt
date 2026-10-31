@@ -2,6 +2,49 @@
 ========================================================================
 FILE: application-tracker-extension/package-lock.json (continued)
 SHA256: f76ed988797974d9f4c36bb4d70e1ab9ccf9d6f0cf4f210d30ea05b50f788245
+L0724 |       "license": "MIT",
+L0725 |       "dependencies": {
+L0726 |         "@ant-design/colors": "^7.2.1",
+L0727 |         "@ant-design/cssinjs": "^1.23.0",
+L0728 |         "@ant-design/cssinjs-utils": "^1.1.3",
+L0729 |         "@ant-design/fast-color": "^2.0.6",
+L0730 |         "@ant-design/icons": "^5.6.1",
+L0731 |         "@ant-design/react-slick": "~1.1.2",
+L0732 |         "@babel/runtime": "^7.26.0",
+L0733 |         "@rc-component/color-picker": "~2.0.1",
+L0734 |         "@rc-component/mutate-observer": "^1.1.0",
+L0735 |         "@rc-component/qrcode": "~1.1.0",
+L0736 |         "@rc-component/tour": "~1.15.1",
+L0737 |         "@rc-component/trigger": "^2.3.0",
+L0738 |         "classnames": "^2.5.1",
+L0739 |         "copy-to-clipboard": "^3.3.3",
+L0740 |         "dayjs": "^1.11.11",
+L0741 |         "rc-cascader": "~3.34.0",
+L0742 |         "rc-checkbox": "~3.5.0",
+L0743 |         "rc-collapse": "~3.9.0",
+L0744 |         "rc-dialog": "~9.6.0",
+L0745 |         "rc-drawer": "~7.3.0",
+L0746 |         "rc-dropdown": "~4.2.1",
+L0747 |         "rc-field-form": "~2.7.1",
+L0748 |         "rc-image": "~7.12.0",
+L0749 |         "rc-input": "~1.8.0",
+L0750 |         "rc-input-number": "~9.5.0",
+L0751 |         "rc-mentions": "~2.20.0",
+L0752 |         "rc-menu": "~9.16.1",
+L0753 |         "rc-motion": "^2.9.5",
+L0754 |         "rc-notification": "~5.6.4",
+L0755 |         "rc-pagination": "~5.1.0",
+L0756 |         "rc-picker": "~4.11.3",
+L0757 |         "rc-progress": "~4.0.0",
+L0758 |         "rc-rate": "~2.13.1",
+L0759 |         "rc-resize-observer": "^1.4.3",
+L0760 |         "rc-segmented": "~2.7.0",
+L0761 |         "rc-select": "~14.16.8",
+L0762 |         "rc-slider": "~11.1.9",
+L0763 |         "rc-steps": "~6.0.1",
+L0764 |         "rc-switch": "~4.1.0",
+L0765 |         "rc-table": "~7.54.0",
+L0766 |         "rc-tabs": "~15.7.0",
 L0767 |         "rc-textarea": "~1.10.2",
 L0768 |         "rc-tooltip": "~6.4.0",
 L0769 |         "rc-tree": "~5.13.1",
@@ -2195,441 +2238,3 @@ L2956 |       "integrity": "sha512-fBASbA6LnOU9dOU2eW7aQ8xmYBSXUIWr+UmF9b1efZBaz
 L2957 |       "dev": true,
 L2958 |       "license": "MIT"
 L2959 |     },
-L2960 |     "node_modules/react-slick": {
-L2961 |       "version": "0.25.2",
-L2962 |       "resolved": "https://registry.npmjs.org/react-slick/-/react-slick-0.25.2.tgz",
-L2963 |       "integrity": "sha512-8MNH/NFX/R7zF6W/w+FS5VXNyDusF+XDW1OU0SzODEU7wqYB+ZTGAiNJ++zVNAVqCAHdyCybScaUB+FCZOmBBw==",
-L2964 |       "dev": true,
-L2965 |       "license": "MIT",
-L2966 |       "dependencies": {
-L2967 |         "classnames": "^2.2.5",
-L2968 |         "enquire.js": "^2.1.6",
-L2969 |         "json2mq": "^0.2.0",
-L2970 |         "lodash.debounce": "^4.0.8",
-L2971 |         "resize-observer-polyfill": "^1.5.0"
-L2972 |       },
-L2973 |       "peerDependencies": {
-L2974 |         "react": "^0.14.0 || ^15.0.1 || ^16.0.0",
-L2975 |         "react-dom": "^0.14.0 || ^15.0.1 || ^16.0.0"
-L2976 |       }
-L2977 |     },
-L2978 |     "node_modules/regenerator-runtime": {
-L2979 |       "version": "0.11.1",
-L2980 |       "resolved": "https://registry.npmjs.org/regenerator-runtime/-/regenerator-runtime-0.11.1.tgz",
-L2981 |       "integrity": "sha512-MguG95oij0fC3QV3URf4V2SDYGJhJnJGqvIIgdECeODCT98wSWDAJ94SSuVpYQUoTcGUIL6L4yNB7j1DFFHSBg==",
-L2982 |       "dev": true,
-L2983 |       "license": "MIT"
-L2984 |     },
-L2985 |     "node_modules/resize-observer-polyfill": {
-L2986 |       "version": "1.5.1",
-L2987 |       "resolved": "https://registry.npmjs.org/resize-observer-polyfill/-/resize-observer-polyfill-1.5.1.tgz",
-L2988 |       "integrity": "sha512-LwZrotdHOo12nQuZlHEmtuXdqGoOD0OhaxopaNFxWzInpEgaLWoVuAMbTzixuosCx2nEG58ngzW3vxdWoxIgdg==",
-L2989 |       "dev": true,
-L2990 |       "license": "MIT"
-L2991 |     },
-L2992 |     "node_modules/rmc-feedback": {
-L2993 |       "version": "2.0.0",
-L2994 |       "resolved": "https://registry.npmjs.org/rmc-feedback/-/rmc-feedback-2.0.0.tgz",
-L2995 |       "integrity": "sha512-5PWOGOW7VXks/l3JzlOU9NIxRpuaSS8d9zA3UULUCuTKnpwBHNvv1jSJzxgbbCQeYzROWUpgKI4za3X4C/mKmQ==",
-L2996 |       "dev": true,
-L2997 |       "dependencies": {
-L2998 |         "babel-runtime": "6.x",
-L2999 |         "classnames": "^2.2.5"
-L3000 |       }
-L3001 |     },
-L3002 |     "node_modules/safer-buffer": {
-L3003 |       "version": "2.1.2",
-L3004 |       "resolved": "https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz",
-L3005 |       "integrity": "sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==",
-L3006 |       "dev": true,
-L3007 |       "license": "MIT"
-L3008 |     },
-L3009 |     "node_modules/scheduler": {
-L3010 |       "version": "0.19.1",
-L3011 |       "resolved": "https://registry.npmjs.org/scheduler/-/scheduler-0.19.1.tgz",
-L3012 |       "integrity": "sha512-n/zwRWRYSUj0/3g/otKDRPMh6qv2SYMWNq85IEa8iZyAv8od9zDYpGSnpBEjNgcMNq6Scbu5KfIPxNF72R/2EA==",
-L3013 |       "dev": true,
-L3014 |       "license": "MIT",
-L3015 |       "dependencies": {
-L3016 |         "loose-envify": "^1.1.0",
-L3017 |         "object-assign": "^4.1.1"
-L3018 |       }
-L3019 |     },
-L3020 |     "node_modules/scroll-into-view-if-needed": {
-L3021 |       "version": "3.1.0",
-L3022 |       "resolved": "https://registry.npmjs.org/scroll-into-view-if-needed/-/scroll-into-view-if-needed-3.1.0.tgz",
-L3023 |       "integrity": "sha512-49oNpRjWRvnU8NyGVmUaYG4jtTkNonFZI86MmGRDqBphEK2EXT9gdEUoQPZhuBM8yWHxCWbobltqYO5M4XrUvQ==",
-L3024 |       "dev": true,
-L3025 |       "license": "MIT",
-L3026 |       "dependencies": {
-L3027 |         "compute-scroll-into-view": "^3.0.2"
-L3028 |       }
-L3029 |     },
-L3030 |     "node_modules/setimmediate": {
-L3031 |       "version": "1.0.5",
-L3032 |       "resolved": "https://registry.npmjs.org/setimmediate/-/setimmediate-1.0.5.tgz",
-L3033 |       "integrity": "sha512-MATJdZp8sLqDl/68LfQmbP8zKPLQNV6BIZoIgrscFDQ+RsvK/BxeDQOgyxKKoh0y/8h3BqVFnCqQ/gd+reiIXA==",
-L3034 |       "dev": true,
-L3035 |       "license": "MIT"
-L3036 |     },
-L3037 |     "node_modules/shallow-equal": {
-L3038 |       "version": "1.2.1",
-L3039 |       "resolved": "https://registry.npmjs.org/shallow-equal/-/shallow-equal-1.2.1.tgz",
-L3040 |       "integrity": "sha512-S4vJDjHHMBaiZuT9NPb616CSmLf618jawtv3sufLl6ivK8WocjAo58cXwbRV1cgqxH0Qbv+iUt6m05eqEa2IRA==",
-L3041 |       "dev": true,
-L3042 |       "license": "MIT"
-L3043 |     },
-L3044 |     "node_modules/shallowequal": {
-L3045 |       "version": "1.1.0",
-L3046 |       "resolved": "https://registry.npmjs.org/shallowequal/-/shallowequal-1.1.0.tgz",
-L3047 |       "integrity": "sha512-y0m1JoUZSlPAjXVtPPW70aZWfIL/dSP7AFkRnniLCrK/8MDKog3TySTBmckD+RObVxH0v4Tox67+F14PdED2oQ==",
-L3048 |       "dev": true,
-L3049 |       "license": "MIT"
-L3050 |     },
-L3051 |     "node_modules/source-map": {
-L3052 |       "version": "0.6.1",
-L3053 |       "resolved": "https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz",
-L3054 |       "integrity": "sha512-UjgapumWlbMhkBgzT7Ykc5YXUT46F0iKu8SGXq0bcwP5dz/h0Plj6enJqjz1Zbq2l5WaqYnrVbwWOWMyF3F47g==",
-L3055 |       "dev": true,
-L3056 |       "license": "BSD-3-Clause",
-L3057 |       "engines": {
-L3058 |         "node": ">=0.10.0"
-L3059 |       }
-L3060 |     },
-L3061 |     "node_modules/source-map-js": {
-L3062 |       "version": "1.2.1",
-L3063 |       "resolved": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.1.tgz",
-L3064 |       "integrity": "sha512-UXWMKhLOwVKb728IUtQPXxfYU+usdybtUrK/8uGE8CQMvrhOpwvzDBwj0QhSL7MQc7vIsISBG8VQ8+IDQxpfQA==",
-L3065 |       "dev": true,
-L3066 |       "license": "BSD-3-Clause",
-L3067 |       "engines": {
-L3068 |         "node": ">=0.10.0"
-L3069 |       }
-L3070 |     },
-L3071 |     "node_modules/string-convert": {
-L3072 |       "version": "0.2.1",
-L3073 |       "resolved": "https://registry.npmjs.org/string-convert/-/string-convert-0.2.1.tgz",
-L3074 |       "integrity": "sha512-u/1tdPl4yQnPBjnVrmdLo9gtuLvELKsAoRapekWggdiQNvvvum+jYF329d84NAa660KQw7pB2n36KrIKVoXa3A==",
-L3075 |       "dev": true,
-L3076 |       "license": "MIT"
-L3077 |     },
-L3078 |     "node_modules/stylis": {
-L3079 |       "version": "4.4.0",
-L3080 |       "resolved": "https://registry.npmjs.org/stylis/-/stylis-4.4.0.tgz",
-L3081 |       "integrity": "sha512-5Z9ZpRzfuH6l/UAvCPAPUo3665Nk2wLaZU3x+TLHKVzIz33+sbJqbtrYoC3KD4/uVOr2Zp+L0LySezP9OHV9yA==",
-L3082 |       "dev": true,
-L3083 |       "license": "MIT"
-L3084 |     },
-L3085 |     "node_modules/throttle-debounce": {
-L3086 |       "version": "5.0.2",
-L3087 |       "resolved": "https://registry.npmjs.org/throttle-debounce/-/throttle-debounce-5.0.2.tgz",
-L3088 |       "integrity": "sha512-B71/4oyj61iNH0KeCamLuE2rmKuTO5byTOSVwECM5FA7TiAiAW+UqTKZ9ERueC4qvgSttUhdmq1mXC3kJqGX7A==",
-L3089 |       "dev": true,
-L3090 |       "license": "MIT",
-L3091 |       "engines": {
-L3092 |         "node": ">=12.22"
-L3093 |       }
-L3094 |     },
-L3095 |     "node_modules/tinycolor2": {
-L3096 |       "version": "1.6.0",
-L3097 |       "resolved": "https://registry.npmjs.org/tinycolor2/-/tinycolor2-1.6.0.tgz",
-L3098 |       "integrity": "sha512-XPaBkWQJdsf3pLKJV9p4qN/S+fm2Oj8AIPo1BTUhg5oxkvm9+SVEGFdhyOz7tTdUTfvxMiAs4sp6/eZO2Ew+pw==",
-L3099 |       "dev": true,
-L3100 |       "license": "MIT"
-L3101 |     },
-L3102 |     "node_modules/toggle-selection": {
-L3103 |       "version": "1.0.6",
-L3104 |       "resolved": "https://registry.npmjs.org/toggle-selection/-/toggle-selection-1.0.6.tgz",
-L3105 |       "integrity": "sha512-BiZS+C1OS8g/q2RRbJmy59xpyghNBqrr6k5L/uKBGRsTfxmu3ffiRnd8mlGPUVayg8pvfi5urfnu8TU7DVOkLQ==",
-L3106 |       "dev": true,
-L3107 |       "license": "MIT"
-L3108 |     },
-L3109 |     "node_modules/ua-parser-js": {
-L3110 |       "version": "0.7.41",
-L3111 |       "resolved": "https://registry.npmjs.org/ua-parser-js/-/ua-parser-js-0.7.41.tgz",
-L3112 |       "integrity": "sha512-O3oYyCMPYgNNHuO7Jjk3uacJWZF8loBgwrfd/5LE/HyZ3lUIOdniQ7DNXJcIgZbwioZxk0fLfI4EVnetdiX5jg==",
-L3113 |       "dev": true,
-L3114 |       "funding": [
-L3115 |         {
-L3116 |           "type": "opencollective",
-L3117 |           "url": "https://opencollective.com/ua-parser-js"
-L3118 |         },
-L3119 |         {
-L3120 |           "type": "paypal",
-L3121 |           "url": "https://paypal.me/faisalman"
-L3122 |         },
-L3123 |         {
-L3124 |           "type": "github",
-L3125 |           "url": "https://github.com/sponsors/faisalman"
-L3126 |         }
-L3127 |       ],
-L3128 |       "license": "MIT",
-L3129 |       "bin": {
-L3130 |         "ua-parser-js": "script/cli.js"
-L3131 |       },
-L3132 |       "engines": {
-L3133 |         "node": "*"
-L3134 |       }
-L3135 |     },
-L3136 |     "node_modules/vue": {
-L3137 |       "version": "2.7.16",
-L3138 |       "resolved": "https://registry.npmjs.org/vue/-/vue-2.7.16.tgz",
-L3139 |       "integrity": "sha512-4gCtFXaAA3zYZdTp5s4Hl2sozuySsgz4jy1EnpBHNfpMa9dK1ZCG7viqBPCwXtmgc8nHqUsAu3G4gtmXkkY3Sw==",
-L3140 |       "deprecated": "Vue 2 has reached EOL and is no longer actively maintained. See https://v2.vuejs.org/eol/ for more details.",
-L3141 |       "dev": true,
-L3142 |       "license": "MIT",
-L3143 |       "dependencies": {
-L3144 |         "@vue/compiler-sfc": "2.7.16",
-L3145 |         "csstype": "^3.1.0"
-L3146 |       }
-L3147 |     },
-L3148 |     "node_modules/warning": {
-L3149 |       "version": "4.0.3",
-L3150 |       "resolved": "https://registry.npmjs.org/warning/-/warning-4.0.3.tgz",
-L3151 |       "integrity": "sha512-rpJyN222KWIvHJ/F53XSZv0Zl/accqHR8et1kpaMTD/fLCRxtV8iX8czMzY7sVZupTI3zcUTg8eycS2kNF9l6w==",
-L3152 |       "dev": true,
-L3153 |       "license": "MIT",
-L3154 |       "dependencies": {
-L3155 |         "loose-envify": "^1.0.0"
-L3156 |       }
-L3157 |     },
-L3158 |     "node_modules/whatwg-fetch": {
-L3159 |       "version": "3.6.20",
-L3160 |       "resolved": "https://registry.npmjs.org/whatwg-fetch/-/whatwg-fetch-3.6.20.tgz",
-L3161 |       "integrity": "sha512-EqhiFU6daOA8kpjOWTL0olhVOF3i7OrFzSYiGsEMB8GcXS+RrzauAERX65xMeNWVqxA6HXH2m69Z9LaKKdisfg==",
-L3162 |       "dev": true,
-L3163 |       "license": "MIT"
-L3164 |     }
-L3165 |   }
-L3166 | }
-
-========================================================================
-FILE: application-tracker-extension/package.json
-SHA256: 5b8659fcef7de154a5c5f1bdf85a430872569ee029d7ffd302e7ff4f431a5163
-L0001 | {
-L0002 |   "name": "application-tracker-extension",
-L0003 |   "version": "0.4.0",
-L0004 |   "private": true,
-L0005 |   "type": "module",
-L0006 |   "scripts": {
-L0007 |     "test": "node --test test/*.test.js",
-L0008 |     "test:browser": "node scripts/browser-tests.mjs && node scripts/job-info-browser-tests.mjs && node scripts/component-browser-tests.mjs && node scripts/choice-browser-tests.mjs && node scripts/date-format-browser-tests.mjs && node scripts/scan-context-browser-tests.mjs",
-L0009 |     "test:components": "node scripts/component-browser-tests.mjs",
-L0010 |     "test:extension": "node scripts/extension-tests.mjs",
-L0011 |     "test:http": "node scripts/http-context-browser-tests.mjs",
-L0012 |     "test:ui": "node scripts/ui-tests.mjs",
-L0013 |     "test:data-ui": "node scripts/data-ui-tests.mjs",
-L0014 |     "test:vision-browser": "node scripts/vision-browser-tests.mjs",
-L0015 |     "test:real-pages": "node scripts/real-page-tests.mjs",
-L0016 |     "test:slow": "node scripts/scan-scaling-check.mjs && node scripts/slow-cpu-date-check.mjs"
-L0017 |   },
-L0018 |   "devDependencies": {
-L0019 |     "antd3": "npm:antd@3.26.20",
-L0020 |     "antd5": "npm:antd@5.29.3",
-L0021 |     "dayjs": "1.11.19",
-L0022 |     "element-ui": "2.15.14",
-L0023 |     "moment": "2.30.1",
-L0024 |     "react": "16.14.0",
-L0025 |     "react-dom": "16.14.0",
-L0026 |     "vue": "2.7.16"
-L0027 |   }
-L0028 | }
-
-========================================================================
-FILE: docs/2026-09-22-preview-confirmation.md
-SHA256: 829c75f52ad136514ddf7d186e1aa712d1514f71ef9ef9124cf9168f77c7963c
-L0001 | # 0.3.1 预览与统一确认流程
-L0002 | 
-L0003 | 用户反馈手动操作过多，并明确选择“识别后先显示预览，再一键确认填写”。本次据此把日常操作收敛为：
-L0004 | 
-L0005 | 1. 点击「识别并预览」，自动读取题目与选项并准备答案。
-L0006 | 2. 查看标记项，按需修改后点击一次「确认并填写 N 项」。
-L0007 | 
-L0008 | ## 已完成
-L0009 | 
-L0010 | - 有效的本地资料、已确认问答和可校验的 AI 草稿默认选中；预览完成前、以及点击确认前，不写入网页答案。
-L0011 | - 需要核对的答案突出显示，可筛选“只看需处理”。缺资料、无效格式、不支持的控件或未读取到真实选项的下拉不进入填写批次。
-L0012 | - 手动补充有效答案后自动加入本次填写；提供全选和取消全选。同题刷新保留明确取消的选择，切换语言不继承旧语言草稿。
-L0013 | - 已匹配经历的调整项收起展示。已确认记忆直接复用，不再请求 AI 重写。
-L0014 | - 增加“批量保存本次答案”；同题多次填写取最近一次成功结果。学习预览默认选中答案，用户统一确认后才写入长期记忆。
-L0015 | - 页面新增题目或选项改变时仍须查看更新后的预览，再次统一确认。密码、文件上传、声明及最终提交仍由用户处理。
-L0016 | 
-L0017 | ## 验证
-L0018 | 
-L0019 | 本次针对改动运行 **193 项**验证，全部通过：
-L0020 | 
-L0021 | | 验证 | 结果 |
-L0022 | | --- | ---: |
-L0023 | | 全部逻辑测试 `npm.cmd test` | 169 / 169 |
-L0024 | | 助手界面集成 `npm.cmd run test:ui` | 14 / 14 |
-L0025 | | 真实 MV3 扩展 `npm.cmd run test:extension` | 10 / 10 |
-L0026 | 
-L0027 | 真实扩展环境为隔离临时 Chrome 153.0.8010.53，使用虚构个人资料。验证了预览默认选中 5 项且网页未写入、一次确认填写资料与长文、保留用户手填邮箱、一次撤销，以及原有存储和备份恢复流程。界面集成另外使用本地 AI 响应模拟验证真实下拉选项与长文草稿一次确认填写、选择保留、语言切换和批量保存。
-L0028 | 
-L0029 | 已查看窄屏预览截图。未调用真实 AI 服务，也未操作用户真实招聘申请。上一轮控件与数据测试结果保留在 [0.3.0 验证记录](2026-09-22-reliability-verification.md)，不计入本次 193 项。
-L0030 | 
-L0031 | 版本已统一为 **0.3.1**。更新后在 `chrome://extensions/` 刷新 Application Tracker，重开侧栏并重新识别。改动前源码备份：[source.zip](backups/before-preview-flow-2026-09-22/source.zip)。
-
-========================================================================
-FILE: docs/2026-09-22-reliability-verification.md
-SHA256: c6e0c34b6724d7eb90535db74a376f9fb3d5746c3dc62a87e7e4e2d4314c6c87
-L0001 | # 0.3.0 可靠性修正与验证
-L0002 | 
-L0003 | 日期：2026-09-22。源码目录：`application-tracker-extension/`。`manifest.json` 与 `package.json` 均为 **0.3.0**。
-L0004 | 
-L0005 | ## 问题与修正
-L0006 | 
-L0007 | 这轮不稳定的直接原因主要在题目理解、控件操作和状态同步链路：宽泛关键词会把学校所在地、专业排名或学位成绩识别为另一种资料；准备答案时缺少真实下拉选项；网页重绘、慢加载和手动改动后，原计划与控件状态容易脱节。仅升级模型不能修正这些执行问题。
-L0008 | 
-L0009 | - **识别与建议**：收紧明确字段的本地规则；结合分区、帮助文字、约束、主体和冲突线索复核疑难题；不把学校名称用于学校所在地等问题。AI 只能引用可用事实或网页已有选项，草稿需要核对。
-L0010 | - **真实选项与填写**：先展开并读取受支持的下拉框；搜索只使用明确资料，读取后恢复菜单状态。等待真实加载与写入反馈，唯一对应的重建控件可重新定位；选项改变、用户输入或无法确认的变化会停止旧操作。
-L0011 | - **动态页面**：新增问题或级联选项变化后更新预览；保留仍对应同一问题的草稿，新问题重新勾选。切换语言不继承原语言草稿；过期的后台检测结果不会覆盖新会话。
-L0012 | - **取消与结果**：异步等待锁或保存操作状态后再次检查取消；填写回读、撤销和操作标识防止重复写入。保存结果按具体操作定位，保留该次答案的主体、语言及岗位；保存整批记忆时冻结内容并锁定预览，防止错配。
-L0013 | - **数据一致性**：持久数据修改经后台串行队列处理；表格和看板同步，只提交实际修改的字段，对同字段的并发编辑提示冲突。使用规范化对象版本避免 Chrome 序列化顺序导致误报资料变化。
-L0014 | - **资料与恢复**：记忆范围保留岗位标识，旧范围待重新确认；资料直接用于建议。增加完整 JSON 备份、预览、合并/替换与导入前恢复点，排除 API Key；弹窗草稿按岗位暂存，日期按本机当天计算。
-L0015 | 
-L0016 | ## 最终验证
-L0017 | 
-L0018 | 环境：Windows、本机 Chrome **153.0.8010.50**、隔离临时浏览器与虚构资料。所有以下运行均成功退出，共 **223 项**。
-L0019 | 
-L0020 | | 验证入口 | 结果 | 验证重点 |
-L0021 | | --- | ---: | --- |
-L0022 | | `npm.cmd test` | 160 / 160 | 识别、资料来源、岗位范围、计划更新、日期、备份校验、并发保存及冲突 |
-L0023 | | `npm.cmd run test:browser` | 32 / 32 | 真实网页控件、异步选项、用户改动、重绘、回滚、撤销、跨框架及岗位上下文边界 |
-L0024 | | `npm.cmd run test:ui` | 13 / 13 | 完整准备/填写流程、取消、保留草稿、语言切换、具体结果保存及批量记忆保存锁 |
-L0025 | | `npm.cmd run test:data-ui` | 8 / 8 | 表格/看板同步、编辑冲突、记忆范围、备份预览/合并/恢复及窄屏 |
-L0026 | | `npm.cmd run test:extension` | 10 / 10 | 加载真实 MV3 扩展与工作线程，验证消息/存储链路、跨框架、弹窗销毁恢复，以及实际下载/文件选择/备份恢复往返 |
-L0027 | 
-L0028 | 另已检查 47 个源码 JavaScript 模块的语法，核对版本一致。检查了 320/420 像素侧栏及记忆库截图，无水平溢出。
-L0029 | 
-L0030 | 助手界面和数据界面测试使用明确的 Chrome API 适配器；其中 AI 响应是本地模拟。真实扩展测试使用真实工作线程和 Chrome 存储，与适配器测试分开计数。备份往返验证实际存储内容一致、预览不写入、导入和恢复不覆盖 API Key。
-L0031 | 
-L0032 | ## 验证边界与使用
-L0033 | 
-L0034 | 没有调用真实 AI 服务，也没有在用户登录的真实招聘网站填写或提交申请。上述结果不代表所有招聘系统、自定义控件或不可访问的跨域区域均兼容，也不是与 Claude 浏览器控制能力的实测对比。
-L0035 | 
-L0036 | 更新后打开 Chrome 的 `chrome://extensions/`，刷新 **Application Tracker**，重新打开插件弹窗、侧栏与管理页，在申请网页重新识别。本轮更新的是源码，历史 `dist/` 包没有被覆盖。
-L0037 | 
-L0038 | 修改前源码备份保留在 [source.zip](backups/before-reliability-fixes-2026-09-21/source.zip)。这是源码恢复备份，不是用户浏览器中的个人资料备份；个人数据应使用插件内的“导出完整备份”。
-L0039 | 
-L0040 | 使用步骤见 [README](../application-tracker-extension/README.md)，变更见 [CHANGELOG](../application-tracker-extension/CHANGELOG.md)。
-
-========================================================================
-FILE: docs/2026-09-26-visual-recognition.md
-SHA256: 76907b5201ac6c56d7a56876b23bb5f4699d90c774abff9678be46f697182daf
-L0001 | # 0.4.0 截图辅助识别与验证
-L0002 | 
-L0003 | 完成日期：2026-09-26。源码：`application-tracker-extension/`，版本 0.4.0。
-L0004 | 
-L0005 | 用户希望补上截图视觉识别，并保留“识别后先显示预览，再一键确认填写”。本次实现的是对已有表单控件的截图辅助理解，日常流程仍为「识别并预览 → 确认并填写」。
-L0006 | 
-L0007 | ## 使用
-L0008 | 
-L0009 | 1. 在 `chrome://extensions/` 刷新 Application Tracker，关闭并重开扩展页面。
-L0010 | 2. 在「AI 设置」启用 AI 和「截图辅助识别」，填写 API Key 及支持图片输入的模型并保存。现有模型设置不会被替换，截图开关默认关闭。
-L0011 | 3. 回到申请页面，从该页面点击扩展图标打开助手，并保持该页为当前活动标签。
-L0012 | 4. 点击「识别并预览」。有需要时自动发送遮盖截图；预览标注截图辅助的问题，查看后一次确认填写。
-L0013 | 
-L0014 | 没有截图权限时会提示重新点击扩展图标；图片模型不可用、请求失败或页面变化时保留普通文字预览。
-L0015 | 
-L0016 | ## 实现范围
-L0017 | 
-L0018 | - 先扫描 DOM、读取真实选项并做本地资料匹配。只对题意、主体或教育层级不明确的空白可用字段补充视觉识别。
-L0019 | - 截图仅覆盖当前可见主页面，最多关联 30 个字段。字段使用 V1–V30 编号，模型返回题目、教育分区及置信度，不返回执行坐标或申请人事实。
-L0020 | - 仅接纳编号与字段唯一对应、置信度不低于 0.9、无语义冲突的结果。明确的 DOM 题意、学历、家属主体及受保护问题不会被视觉结果改写。
-L0021 | - 模糊标签可补充为图片中实际可读的问题；仍从个人资料及原有建议校验流程准备答案。视觉证据显示在预览，需核对项突出标出。
-L0022 | - 同题更新预览保留人工修改和手动经历绑定；原始问题、分组、选项、约束、文档或上下文变化时不盲目复用。
-L0023 | - 部分视觉响应只确认院校学历时，同组没有明确层级的专业等字段留待指定，不继续默认用硕士资料拼成混合答案。
-L0024 | - 不自动提交、翻页、添加经历块或任意点击坐标。纯画布表单没有可对应的 DOM 控件时不能自动填写。博士教育尚无对应资料模型，不接受视觉博士映射。
-L0025 | 
-L0026 | ## 截图与数据
-L0027 | 
-L0028 | 捕获前后检查目标活动标签、浏览器文档、页面滚动及布局。捕获期间切走再切回、短暂滚动后恢复、题目属性变化等仍使截图失效。取消或 AI 设置变化会停止后续处理。
-L0029 | 
-L0030 | 在内存中的画布先遮盖输入控件、已有值的控件容器、内嵌页面及已识别答案区域，再缩小至最长边不超过 1600 像素并添加字段编号。原图、遮盖图不写入本地存储、侧栏会话或备份。没有新增 `<all_urls>` 或 debugger 权限。
-L0031 | 
-L0032 | 遮盖不是完全匿名化：页面其他可见文字、图片、只读资料或未识别组件仍可能含个人信息。AI 设置明确提示这部分发送范围，截图需单独启用。
-L0033 | 
-L0034 | 图像请求采用 Responses API 的 `input_image`、`detail: high`、严格 JSON 输出及 `store: false`，按用户已保存的模型调用。接口依据为 [OpenAI 图片输入文档](https://developers.openai.com/api/docs/guides/images-vision)。截图调用采用现有 activeTab 权限，依据 [Chrome captureVisibleTab 文档](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-captureVisibleTab)。扩展不对服务商的数据处理政策作额外保证。
-L0035 | 
-L0036 | ## 验证结果
-L0037 | 
-L0038 | 本轮适用检查最终 **273 项通过**：
-L0039 | 
-L0040 | | 检查 | 结果 |
-L0041 | | --- | ---: |
-L0042 | | 逻辑测试 `npm.cmd test` | 201 / 201 |
-L0043 | | 浏览器控件 `npm.cmd run test:browser` | 32 / 32 |
-L0044 | | 助手界面 `npm.cmd run test:ui` | 21 / 21 |
-L0045 | | 真实 MV3 扩展 `npm.cmd run test:extension` | 12 / 12 |
-L0046 | | 截图像素与布局 `npm.cmd run test:vision-browser` | 7 / 7 |
-L0047 | 
-L0048 | 环境为隔离 Chrome 153.0.8010.54、Node 24.16.0，使用虚构资料；未读取用户浏览器资料、问答或 API Key。测试截图只含虚构界面，已查看 320 像素宽侧栏预览。
-L0049 | 
-L0050 | 界面测试通过 Chrome API 适配器和本地 AI 响应模拟，验证图片题目对应真实输入框、正确使用本科资料、确认前无写入、一次确认后核验、刷新保留手改答案及绑定、部分视觉响应不混用本科硕士、关闭截图无请求、错误活动标签拒绝捕获及图片 API 错误回退。模拟截图使用浏览器截图接口，不用会临时修改页面样式的截图方式干扰布局观察。
-L0051 | 
-L0052 | 截图测试在真实 Chrome 中逐像素确认输入框、密码、已填内容容器、iframe、开放 Shadow DOM 控件和答案块遮盖，验证缩放后仍遮盖，以及标签属性、滚动和布局瞬变被拒绝。
-L0053 | 
-L0054 | 真实扩展测试验证原有填写、数据与备份链路，以及实际截图权限不足时的提示和设置页开关保存。**未模拟授予 activeTab 来宣称真实扩展截图成功；实际截图成功到模型的整条路径仍需在用户点击扩展后的环境现场验收。**
-L0055 | 
-L0056 | 一次并行运行浏览器测试时，自我介绍已写入但稳定回读核验未在时限内完成，因此标为未完成；单独重跑完整真实扩展套件 12 项通过。该偶发时序问题的原因未确认，不声称已消除。任何未完成项目仍需在网页核对。
-L0057 | 
-L0058 | **未调用真实 AI，也未在真实招聘网站现场验收。** 协议、字段对应、遮盖和预览流程通过不代表实际识图准确率或任意网站兼容性已验证。本轮未重跑独立数据界面套件，历史结果不计入 273 项。
-L0059 | 
-L0060 | 改动前备份：[source.zip](backups/before-visual-assistant-2026-09-22/source.zip)。历史版本与报告保留，`dist/` 未改动。
-
-========================================================================
-FILE: docs/2026-09-28-improvement-plan.md
-SHA256: a13073c90c70a57a1dbca3d1189ea1d3e3fc9df23ad71b2abd8e5462ad89f126
-L0001 | # 投递记录插件改进方案（目标版本 0.5.0）
-L0002 | 
-L0003 | > 给执行者（Codex / GPT）：这是用户确认后的修改方案。与 `docs/PROJECT_MEMORY.md`、旧 spec 或代码里的旧约定冲突时，以本文为准。请按阶段顺序执行，每个阶段结束都要跑完验收命令，再进入下一阶段。
-L0004 | 
-L0005 | ## 0. 先读这里
-L0006 | 
-L0007 | ### 0.1 目标
-L0008 | 
-L0009 | 用户要两个功能真正可用：
-L0010 | 
-L0011 | 1. 记录投递时，自动抓到公司名和岗位名。现在大多数网站要手打。
-L0012 | 2. AI 自动填写网申表：能认出页面上的每道题，能从个人资料里拆出需要的信息填进去。现在大部分题认不出来，AI 也不能拆分、改格式或推算。
-L0013 | 
-L0014 | ### 0.2 已查明的原因（证据见附录 A）
-L0015 | 
-L0016 | 功能一：`popup.js` 只对 CTgoodjobs、JobsDB、Moka 调用抓取代码，其他网站只预填网址和网页标题。拆标题的逻辑只给 Moka 用；没有读取 JSON-LD（JobPosting）和 meta 信息；没有 AI 兜底。申请表页面通常不显示岗位名，也没有办法沿用刚看过的岗位页信息。
-L0017 | 
-L0018 | 功能二分四层，越往后能用的信息越少：
-L0019 | 
-L0020 | 1. 扫描（`pageBridge.js`）：题目文字靠一份固定的 class 名单去找“题目框”，名单外的网站拿到的“题目”是占位字（请输入、请选择）、字段内部名（如 `11_2_1`）或“未命名问题”。单选多选拿第一个选项的文字当题目。分区只认 h1 到 h4、legend 和 section，常见的 `div.module-title` 认不出来。只读输入框一律当成“不可编辑”，而网申里的日期、级联、下拉大多是只读的。
-L0021 | 2. 资料（`profile.js`）：只能存姓名、联系方式、本科和硕士各 5 项、实习和 10 个常见答案。性别、出生日期、政治面貌、GPA、排名、语言成绩、证书、奖项、项目、校园经历、家庭成员、求职偏好都没有地方存。
-L0022 | 3. 本地匹配（`planner.js`）：规则要求题目文字几乎一字不差；实习经历的题一律标成 `experience.unknown`；多段教育也标 unknown；只有一段教育时默认当硕士。
-L0023 | 4. AI（`assistant/ai.js`、`planner.js`）：AI 只能把题目归入已有的约 25 类；`recognizeQuestions` 里有黑名单，First name、Last name、姓、名、出生、证书、奖项、研究等题一律拒绝；`eligibleFacts` 每题只给 AI 一条资料，unknown 时一条都不给；`acceptAiItems` 只接受原样复制资料、选网页选项、给长文写草稿三种答案，不能拆分、改格式、翻译、推算。
-L0024 | 
-L0025 | ### 0.3 用真实页面测出的现状
-L0026 | 
-L0027 | 用户提供了三个真实网申页面，清理个人信息后放进了测试（见第 1 节）。用新的验收测试 `scripts/real-page-tests.mjs` 跑 0.4.0 代码：
-L0028 | 
-L0029 | | 页面 | 计分题数 | 题目文字 | 分区 | 重复段 | 控件类型 |
-L0030 | |---|---|---|---|---|---|
-L0031 | | 华润集团 runjob.crc.com.cn（Ant Design 3） | 34 | 100% | 0% | 0% | 82% |
-L0032 | | 中华英才网 applyjob.chinahr.com（自定义排版 + Ant Design 级联和日期） | 85 | 0% | 0% | 无重复段 | 0% |
-L0033 | | wintalent crc.wintalent.cn（表格排版 + WdatePicker + 弹窗选择） | 72 | 0% | 0% | 无重复段 | 0% |
-L0034 | 
-L0035 | 中华英才网那页 87 个字段里有 84 个的题目是占位字。应用本文附带的参考补丁后，三页四项全部 100%，现有测试全部通过（见 4.1 和附录 B）。
-L0036 | 
-L0037 | ### 0.4 执行规则
-L0038 | 
-L0039 | 1. 只改 `application-tracker-extension/` 下的源码和测试，不要改 `dist/`。
-L0040 | 2. 保留这些既有保证：统一确认前不写网页；不自动提交、翻页、上传；密码、验证码、文件上传、同意声明、签名由用户处理；持久数据修改走后台串行队列（`storageMutations.js`）；备份导入导出向后兼容；测试只用虚构或已清理的数据。
-L0041 | 3. 以下旧约定按用户决定取消：AI 只能原样引用资料；AI 不处理姓名拆分、出生日期、证书、奖项等题；实习经历必须手动绑定；只读输入框一律不填；单段教育默认按硕士。
-L0042 | 4. 不申请 `<all_urls>`。跨域内嵌页面用 `optional_host_permissions` 加运行时授权。
-L0043 | 5. 每阶段结束都运行全部测试：`npm.cmd test`、`npm.cmd run test:browser`、`npm.cmd run test:ui`、`npm.cmd run test:data-ui`、`npm.cmd run test:extension`、`npm.cmd run test:vision-browser`、`npm.cmd run test:real-pages`。旧测试因本方案的有意改动而失败时，改测试，并在 CHANGELOG 写明是哪条、为什么；其他失败必须修代码。
-L0044 | 6. 不要把用户保存的原始网页放进仓库。新页面先用 `scripts/sanitize-real-page.mjs` 清理，再手写 `*.expected.json`。
-L0045 | 7. 全部完成后把版本改为 0.5.0（`manifest.json`、`package.json`），更新 README、CHANGELOG、RELEASE_CHECKLIST、`docs/PROJECT_MEMORY.md`。
-L0046 | 
-L0047 | ## 1. 交付包内容
-L0048 | 
-L0049 | 交付包按工作区结构放好，解压到 `投递记录/` 根目录即可。都是新文件，不覆盖现有文件：
-L0050 | 
-L0051 | | 路径 | 用途 |
-L0052 | |---|---|

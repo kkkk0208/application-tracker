@@ -1,7 +1,243 @@
 
 ========================================================================
-FILE: application-tracker-extension/test/vision.test.js (continued)
+FILE: application-tracker-extension/test/sourceDetection.test.js (continued)
+SHA256: 6dc1410f9ac3b2092a73194b24afa4b2529d0d26bf3ec2f5ef9ba350cf595d8e
+L0025 |   assert.equal(detectSourceFromUrl("not a url"), "company_portal");
+L0026 |   assert.equal(detectSourceFromUrl(""), "company_portal");
+L0027 | });
+L0028 | 
+L0029 | test("isMokaUrl recognizes Moka domains and the supported custom domain", () => {
+L0030 |   assert.equal(isMokaUrl("https://jobs.mokahr.com/apply/example/123"), true);
+L0031 |   assert.equal(isMokaUrl("https://job.swsmu.com/campus_apply/example/123"), true);
+L0032 |   assert.equal(isMokaUrl("https://careers.example.com/job/123"), false);
+L0033 |   assert.equal(isMokaUrl("not a url"), false);
+L0034 | });
+
+========================================================================
+FILE: application-tracker-extension/test/storageMutations.test.js
+SHA256: f798747f1c1ec8931d11912cb961a3e36c50cf0a45e58e0aada1c6ceeeb5af03
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { createMutationQueue } from "../src/storageMutations.js";
+L0004 | import { createBackup } from "../src/backup.js";
+L0005 | import { createRecord } from "../src/model.js";
+L0006 | import { MEMORY_SCOPE_VERSION } from "../src/assistant/planner.js";
+L0007 | import { STORAGE_KEY, PROFILE_STORAGE_KEY, QUESTION_MEMORY_STORAGE_KEY, AI_SETTINGS_STORAGE_KEY } from "../src/constants.js";
+L0008 | import { MEMORY_KEY, LEGACY_MEMORY_BACKUP_KEY, RECOVERY_KEY } from "../src/storageKeys.js";
+L0009 | 
+L0010 | const now = "2026-09-20T12:00:00Z";
+L0011 | const draft = (index = 0) => ({ company: `示例公司 ${index}`, role: "分析师", source: "company_portal", portalLink: `https://example.com/apply?id=${index}`, appliedDate: "2026-09-20", status: "applied", notes: "原备注" });
+L0012 | const memoryDraft = (index = 0) => ({ question: `问题 ${index}`, answer: `答案 ${index}`, language: "zh", entityId: "self", scope: `https://example.com/apply?jobId=${index}&token=private` });
+L0013 | function storageFixture(initial = {}) {
+L0014 |   let data = structuredClone(initial);
+L0015 |   let failWrite = false;
+L0016 |   const pause = () => new Promise((resolve) => setTimeout(resolve, 1));
+L0017 |   const storage = {
+L0018 |     async get(keys) { await pause(); return Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter((key) => Object.hasOwn(data, key)).map((key) => [key, structuredClone(data[key])])); },
+L0019 |     async set(values) { await pause(); if (failWrite) throw new Error("QUOTA_BYTES exceeded"); data = { ...data, ...structuredClone(values) }; }
+L0020 |   };
+L0021 |   return { mutate: createMutationQueue(storage), snapshot: () => structuredClone(data), failNextWrites: (value) => { failWrite = value; } };
+L0022 | }
+L0023 | 
+L0024 | test("concurrent record additions from separate contexts cannot lose records", async () => {
+L0025 |   const fixture = storageFixture();
+L0026 |   await Promise.all(Array.from({ length: 20 }, (_, index) => fixture.mutate({ operation: "record.create", draft: draft(index) })));
+L0027 |   const records = fixture.snapshot()[STORAGE_KEY];
+L0028 |   assert.equal(records.length, 20);
+L0029 |   assert.equal(new Set(records.map((record) => record.id)).size, 20);
+L0030 | });
+L0031 | 
+L0032 | test("status patches preserve the latest notes and concurrent independent edits", async () => {
+L0033 |   const record = createRecord(draft(), now);
+L0034 |   const fixture = storageFixture({ [STORAGE_KEY]: [record] });
+L0035 |   await Promise.all([
+L0036 |     fixture.mutate({ operation: "record.patch", id: record.id, changes: { notes: "新的备注" } }),
+L0037 |     fixture.mutate({ operation: "record.patch", id: record.id, changes: { status: "oa" } })
+L0038 |   ]);
+L0039 |   const changed = fixture.snapshot()[STORAGE_KEY][0];
+L0040 |   assert.equal(changed.notes, "新的备注"); assert.equal(changed.status, "oa");
+L0041 |   assert.equal(changed.statusHistory.length, 2);
+L0042 | });
+L0043 | 
+L0044 | test("stale edit conflicts are reported and do not poison the mutation queue", async () => {
+L0045 |   const record = createRecord(draft(), now);
+L0046 |   const fixture = storageFixture({ [STORAGE_KEY]: [record] });
+L0047 |   await fixture.mutate({ operation: "record.patch", id: record.id, changes: { notes: "已修改" } });
+L0048 |   await assert.rejects(fixture.mutate({ operation: "record.patch", id: record.id, changes: { notes: "旧窗口" }, expected: { notes: "原备注" } }), /另一页面/);
+L0049 |   await fixture.mutate({ operation: "record.patch", id: record.id, changes: { status: "offer" } });
+L0050 |   assert.equal(fixture.snapshot()[STORAGE_KEY][0].notes, "已修改");
+L0051 |   assert.equal(fixture.snapshot()[STORAGE_KEY][0].status, "offer");
+L0052 | });
+L0053 | 
+L0054 | test("concurrent legacy migration and memory saves keep all answers and mark only confirmed scopes current", async () => {
+L0055 |   const fixture = storageFixture({ [QUESTION_MEMORY_STORAGE_KEY]: [{ id: "legacy", question: "原问题", answer: "原答案", language: "zh", pageUrl: "https://example.com/apply?jobId=1", updatedAt: now }] });
+L0056 |   await Promise.all([
+L0057 |     fixture.mutate({ operation: "memory.ensure" }),
+L0058 |     ...Array.from({ length: 10 }, (_, index) => fixture.mutate({ operation: "memory.save", draft: memoryDraft(index) }))
+L0059 |   ]);
+L0060 |   const data = fixture.snapshot();
+L0061 |   assert.equal(data[MEMORY_KEY].length, 11);
+L0062 |   assert.equal(data[MEMORY_KEY][0].confirmed, false);
+L0063 |   assert.equal(data[MEMORY_KEY][0].scopeVersion, undefined);
+L0064 |   assert.equal(data[LEGACY_MEMORY_BACKUP_KEY].length, 1);
+L0065 |   for (const memory of data[MEMORY_KEY].slice(1)) { assert.equal(memory.scopeVersion, MEMORY_SCOPE_VERSION); assert.match(memory.scope, /jobId=/); assert.equal(memory.scope.includes("private"), false); }
+L0066 | });
+L0067 | 
+L0068 | test("memory edits detect conflicts and cannot resurrect a deleted answer", async () => {
+L0069 |   const fixture = storageFixture();
+L0070 |   const memory = await fixture.mutate({ operation: "memory.save", draft: memoryDraft() });
+L0071 |   await fixture.mutate({ operation: "memory.save", draft: { ...memory, answer: "最新" } });
+L0072 |   await assert.rejects(fixture.mutate({ operation: "memory.save", draft: { ...memory, answer: "旧窗口" }, expected: { answer: memory.answer } }), /另一页面/);
+L0073 |   await fixture.mutate({ operation: "memory.delete", id: memory.id });
+L0074 |   await assert.rejects(fixture.mutate({ operation: "memory.save", draft: memory }), /已删除/);
+L0075 |   assert.deepEqual(fixture.snapshot()[MEMORY_KEY], []);
+L0076 | });
+L0077 | 
+L0078 | test("full restore creates an import recovery point atomically and never changes AI settings", async () => {
+L0079 |   const record = createRecord(draft(), now);
+L0080 |   const fixture = storageFixture({ [STORAGE_KEY]: [record], [PROFILE_STORAGE_KEY]: { fullNameZh: "当前资料" }, [MEMORY_KEY]: [], [AI_SETTINGS_STORAGE_KEY]: { enabled: true, apiKey: "PRIVATE_KEY" } });
+L0081 |   const backup = createBackup({ records: [], profile: { fullNameZh: "备份资料" }, memories: [], legacyMemories: [], legacyMemoryBackup: [] }, now);
+L0082 |   const preview = await fixture.mutate({ operation: "backup.preview", backup, mode: "replace" });
+L0083 |   await fixture.mutate({ operation: "backup.import", backup, mode: "replace", currentVersion: preview.currentVersion });
+L0084 |   const after = fixture.snapshot();
+L0085 |   assert.equal(after[PROFILE_STORAGE_KEY].fullNameZh, "备份资料");
+L0086 |   assert.deepEqual(after[STORAGE_KEY], []);
+L0087 |   assert.equal(after[AI_SETTINGS_STORAGE_KEY].apiKey, "PRIVATE_KEY");
+L0088 |   assert.equal(JSON.stringify(after[RECOVERY_KEY]).includes("PRIVATE_KEY"), false);
+L0089 |   assert.equal(after[RECOVERY_KEY].data.records[0].id, record.id);
+L0090 |   const recovery = await fixture.mutate({ operation: "backup.recovery" });
+L0091 |   const recoveryPreview = await fixture.mutate({ operation: "backup.preview", backup: recovery, mode: "replace" });
+L0092 |   await fixture.mutate({ operation: "backup.import", backup: recovery, mode: "replace", currentVersion: recoveryPreview.currentVersion });
+L0093 |   assert.equal(fixture.snapshot()[PROFILE_STORAGE_KEY].fullNameZh, "当前资料");
+L0094 |   assert.equal(fixture.snapshot()[STORAGE_KEY][0].id, record.id);
+L0095 | });
+L0096 | 
+L0097 | test("restore rejects a stale preview if another page writes before confirmation", async () => {
+L0098 |   const fixture = storageFixture();
+L0099 |   const backup = createBackup({ records: [], profile: {}, memories: [], legacyMemories: [], legacyMemoryBackup: [] }, now);
+L0100 |   const preview = await fixture.mutate({ operation: "backup.preview", backup, mode: "replace" });
+L0101 |   await fixture.mutate({ operation: "record.create", draft: draft() });
+L0102 |   await assert.rejects(fixture.mutate({ operation: "backup.import", backup, mode: "replace", currentVersion: preview.currentVersion }), /重新预览/);
+L0103 |   assert.equal(fixture.snapshot()[STORAGE_KEY].length, 1);
+L0104 |   assert.equal(fixture.snapshot()[RECOVERY_KEY], undefined);
+L0105 | });
+L0106 | 
+L0107 | test("storage quota failure leaves current data and previous recovery point intact", async () => {
+L0108 |   const fixture = storageFixture({ [PROFILE_STORAGE_KEY]: { fullNameZh: "当前资料" } });
+L0109 |   const backup = createBackup({ records: [], profile: { fullNameZh: "备份资料" }, memories: [], legacyMemories: [], legacyMemoryBackup: [] }, now);
+L0110 |   const preview = await fixture.mutate({ operation: "backup.preview", backup, mode: "replace" });
+L0111 |   const before = fixture.snapshot(); fixture.failNextWrites(true);
+L0112 |   await assert.rejects(fixture.mutate({ operation: "backup.import", backup, mode: "replace", currentVersion: preview.currentVersion }), /QUOTA/);
+L0113 |   assert.deepEqual(fixture.snapshot(), before);
+L0114 | });
+L0115 | 
+L0116 | test("text referral records allow export, restore preview and recovery creation", async () => {
+L0117 |   const record = createRecord({ ...draft(), portalLink: "微信内推", source: "referral" }, now);
+L0118 |   const fixture = storageFixture({ [STORAGE_KEY]: [record], [MEMORY_KEY]: [] });
+L0119 |   const backup = await fixture.mutate({ operation: "backup.export" });
+L0120 |   assert.equal(backup.data.records[0].portalLink, "微信内推");
+L0121 |   const incoming = createBackup({ records: [], profile: {}, memories: [], legacyMemories: [], legacyMemoryBackup: [] }, now);
+L0122 |   const preview = await fixture.mutate({ operation: "backup.preview", backup: incoming, mode: "replace" });
+L0123 |   await fixture.mutate({ operation: "backup.import", backup: incoming, mode: "replace", currentVersion: preview.currentVersion });
+L0124 |   assert.equal(fixture.snapshot()[RECOVERY_KEY].data.records[0].portalLink, "微信内推");
+L0125 | });
+L0126 | 
+L0127 | test("Excel replacement commits a full recovery point atomically and can be restored", async () => {
+L0128 |   const record = createRecord({ ...draft(), portalLink: "微信内推", source: "referral" }, now);
+L0129 |   const fixture = storageFixture({ [STORAGE_KEY]: [record], [PROFILE_STORAGE_KEY]: { fullNameZh: "原资料" }, [MEMORY_KEY]: [], [AI_SETTINGS_STORAGE_KEY]: { apiKey: "PRIVATE_KEY" } });
+L0130 |   const replacement = createRecord(draft(2), now);
+L0131 |   await fixture.mutate({ operation: "records.replace", records: [replacement], expectedRecords: [record] });
+L0132 |   const after = fixture.snapshot();
+L0133 |   assert.equal(after[RECOVERY_KEY].data.records[0].id, record.id);
+L0134 |   assert.equal(after[RECOVERY_KEY].data.profile.fullNameZh, "原资料");
+L0135 |   assert.equal(JSON.stringify(after[RECOVERY_KEY]).includes("PRIVATE_KEY"), false);
+L0136 |   assert.equal(after[AI_SETTINGS_STORAGE_KEY].apiKey, "PRIVATE_KEY");
+L0137 |   const preview = await fixture.mutate({ operation: "backup.preview", backup: after[RECOVERY_KEY], mode: "replace" });
+L0138 |   await fixture.mutate({ operation: "backup.import", backup: after[RECOVERY_KEY], mode: "replace", currentVersion: preview.currentVersion });
+L0139 |   assert.equal(fixture.snapshot()[STORAGE_KEY][0].id, record.id);
+L0140 | });
+L0141 | 
+L0142 | test("Excel quota failure and stale record snapshots preserve data and previous recovery", async () => {
+L0143 |   const record = createRecord(draft(), now);
+L0144 |   const oldRecovery = createBackup({ records: [], profile: {}, memories: [], legacyMemories: [], legacyMemoryBackup: [] }, now);
+L0145 |   const fixture = storageFixture({ [STORAGE_KEY]: [record], [RECOVERY_KEY]: oldRecovery });
+L0146 |   await fixture.mutate({ operation: "record.patch", id: record.id, changes: { notes: "另一页修改" } });
+L0147 |   const before = fixture.snapshot();
+L0148 |   await assert.rejects(fixture.mutate({ operation: "records.replace", records: [], expectedRecords: [record] }), /重新导入/);
+L0149 |   assert.deepEqual(fixture.snapshot(), before);
+L0150 |   fixture.failNextWrites(true);
+L0151 |   await assert.rejects(fixture.mutate({ operation: "records.replace", records: [], expectedRecords: before[STORAGE_KEY] }), /QUOTA/);
+L0152 |   assert.deepEqual(fixture.snapshot(), before);
+L0153 | });
+L0154 | 
+L0155 | test("invalid Excel replacement cannot write a recovery point or change current data", async () => {
+L0156 |   const record = createRecord(draft(), now);
+L0157 |   const fixture = storageFixture({ [STORAGE_KEY]: [record] });
+L0158 |   const before = fixture.snapshot();
+L0159 |   await assert.rejects(fixture.mutate({ operation: "records.replace", records: [{ ...record, appliedDate: "2026-02-30" }], expectedRecords: [record] }), /日期/);
+L0160 |   assert.deepEqual(fixture.snapshot(), before);
+L0161 | });
+
+========================================================================
+FILE: application-tracker-extension/test/vision.test.js
 SHA256: 4b0c913ca4025fd3ab53aa21cbba0779eb5ebfe1a199a76e533fa20b1b653072
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { needsVisualRecognition, visionCandidates, buildVisionPayload, requestVisualRecognition, applyVisualObservations, restoreVisualContext } from "../src/assistant/vision.js";
+L0004 | import { preparePlan } from "../src/assistant/planner.js";
+L0005 | import { reconcilePlan } from "../src/assistant/reconcile.js";
+L0006 | 
+L0007 | const field = (patch = {}) => ({ fieldId: "doc:f1", documentId: "doc", frameId: 0, groupId: "doc:g1", label: "未命名问题", section: "", group: "", kind: "text", type: "text", supported: true, value: "", intent: "", entityId: "self", constraints: {}, options: [], ...patch });
+L0008 | const capture = (fields = [field()], patch = {}) => ({ imageUrl: "data:image/png;base64,aW1hZ2U=", viewport: { width: 1200, height: 800, scale: 1 }, capturedAt: "2026-09-22T00:00:00Z", maskedCount: 3, fields: fields.map((item, index) => ({ fieldId: item.fieldId, marker: `V${index + 1}`, rect: { x: 10, y: 30 + index * 15, width: 100, height: 12 } })), ...patch });
+L0009 | const observation = (patch = {}) => ({ fieldId: "doc:f1", marker: "V1", label: "学校名称", section: "本科教育", confidence: 0.97, ...patch });
+L0010 | const settings = { enabled: true, visionEnabled: true, apiKey: "fixture-api-secret", model: "user-configured-model" };
+L0011 | const response = (observations, extra = {}) => async () => ({ ok: true, json: async () => ({ status: "completed", output_text: JSON.stringify({ observations }), ...extra }) });
+L0012 | 
+L0013 | test("vision payload uses the selected model, strict schema and a real image content block without applicant data", () => {
+L0014 |   const item = field({ answer: "PRIVATE DRAFT", profile: { email: "private@example.com" }, source: "PRIVATE SOURCE", options: [{ id: "op1", text: "本科", value: "PRIVATE OPTION VALUE", disabled: false }] });
+L0015 |   const shot = capture([item], { url: "https://example.com/apply?token=PRIVATE URL", profile: { fullName: "PRIVATE PROFILE" } });
+L0016 |   const payload = buildVisionPayload(settings.model, [item], shot);
+L0017 |   assert.equal(payload.model, settings.model);
+L0018 |   assert.equal(payload.store, false);
+L0019 |   assert.equal(payload.text.format.strict, true);
+L0020 |   assert.equal(payload.input[1].content[1].type, "input_image");
+L0021 |   assert.equal(payload.input[1].content[1].detail, "high");
+L0022 |   assert.equal(payload.input[1].content[1].image_url, shot.imageUrl);
+L0023 |   const text = JSON.stringify(payload);
+L0024 |   for (const privateText of ["PRIVATE", "private@example.com", settings.apiKey]) assert.ok(!text.includes(privateText));
+L0025 |   const sent = JSON.parse(payload.input[1].content[0].text);
+L0026 |   assert.deepEqual(sent.fields[0].options, [{ text: "本科", disabled: false }]);
+L0027 |   assert.equal(sent.fields[0].marker, "V1");
+L0028 |   assert.equal(sent.fields[0].fieldId, item.fieldId);
+L0029 | });
+L0030 | 
+L0031 | test("only marked visible blank supported uncertain main-frame fields are eligible", () => {
+L0032 |   const variants = [{}, { value: "page value" }, { edited: true }, { memoryId: "m1" }, { supported: false }, { frameId: 1 }, { visible: false }, { intent: "contact.email", needsSemanticReview: false }, { intent: "education.unknown.university", entityId: "education.unknown" }, { intent: "education.master.university", needsSemanticReview: true }];
+L0033 |   const plan = variants.map((patch, index) => field({ fieldId: `doc:f${index}`, ...patch }));
+L0034 |   const shot = capture(plan);
+L0035 |   assert.deepEqual(visionCandidates(plan, shot).map((item) => item.fieldId), ["doc:f0", "doc:f8", "doc:f9"]);
+L0036 |   shot.fields[0].rect.x = 2000;
+L0037 |   assert.deepEqual(visionCandidates(plan, shot).map((item) => item.fieldId), ["doc:f8", "doc:f9"]);
+L0038 |   shot.fields[8].marker = shot.fields[9].marker;
+L0039 |   assert.deepEqual(visionCandidates(plan, shot), []);
+L0040 | });
+L0041 | 
+L0042 | test("generic education may be visually checked but an explicit degree or user binding stays authoritative", () => {
+L0043 |   const generic = field({ label: "学校名称", section: "教育经历", intent: "education.master.university", entityId: "education.master", ruleConfidence: "high", needsSemanticReview: false });
+L0044 |   assert.equal(needsVisualRecognition(generic), true);
+L0045 |   assert.equal(needsVisualRecognition({ ...generic, section: "硕士教育" }), false);
+L0046 |   assert.equal(needsVisualRecognition({ ...generic, bindingExplicit: true }), false);
+L0047 |   assert.equal(needsVisualRecognition(field({ bindingExplicit: true })), false);
+L0048 |   assert.equal(needsVisualRecognition(field({ label: "邮箱", intent: "contact.email" })), false);
+L0049 |   const bound = { ...generic, bindingExplicit: true };
+L0050 |   const snapshot = { fields: [structuredClone(bound)] };
+L0051 |   assert.equal(applyVisualObservations(snapshot, [bound], [observation()]).rejected, 1);
+L0052 |   assert.equal(snapshot.fields[0].section, "教育经历");
+L0053 | });
+L0054 | 
+L0055 | test("disabled vision makes no request and invalid images fail locally", async () => {
+L0056 |   for (const change of [{ enabled: false }, { visionEnabled: false }, { apiKey: "" }]) {
+L0057 |     assert.deepEqual(await requestVisualRecognition({ ...settings, ...change }, [field()], capture(), undefined, () => { throw new Error("should not fetch"); }), []);
 L0058 |   }
 L0059 |   assert.throws(() => buildVisionPayload("model", [field()], capture(undefined, { imageUrl: "https://example.com/image.png" })), /截图格式无效/);
 L0060 | });

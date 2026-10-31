@@ -1,0 +1,1166 @@
+
+========================================================================
+FILE: application-tracker-extension/scripts/ui-tests.mjs (continued)
+SHA256: c52edcd0c1f71820fb3eb1a48f71fe58d55601d364303ef66153997f3a696a91
+L0153 |   for (const id of ["name", "email", "school", "intro", "awards"]) assert.equal(await target.locator(`#${id}`).inputValue(), "");
+L0154 |   assert.equal(await target.frames()[1].locator("#website").inputValue(), "");
+L0155 |   await expandQuestions();
+L0156 |   await panel.locator("#clearSelection").click();
+L0157 |   assert.equal(await panel.locator("[data-selected]:checked").count(), 0);
+L0158 |   assert.equal(await panel.locator("#fill").isDisabled(), true);
+L0159 |   await panel.locator("#selectAll").click();
+L0160 |   assert.equal(await panel.locator("[data-selected]:checked").count(), 5);
+L0161 |   assert.equal(await panel.locator('[data-group="attention"] .question').count(), 1);
+L0162 |   assert.equal(await panel.locator('[data-group="attention"] .question').filter({ has: panel.locator("label", { hasText: /^自我介绍/ }) }).count(), 1);
+L0163 |   const optionalAwards = panel.locator('[data-group="optional"] .question').filter({ has: panel.locator("label", { hasText: /^奖惩情况/ }) });
+L0164 |   assert.equal(await optionalAwards.count(), 1);
+L0165 |   assert.equal(await optionalAwards.locator("[data-selected]").isChecked(), false);
+L0166 |   assert.equal(await panel.locator(".question").count(), 6);
+L0167 |   assert.match(await panel.locator("#fill").textContent(), /填写\s*5\s*项/);
+L0168 |   for (const id of ["name", "email", "school", "intro", "awards"]) assert.equal(await target.locator(`#${id}`).inputValue(), "");
+L0169 |   console.log("PASS UI previews all valid answers without writing the target and groups attention separately from other optional questions");
+L0170 |   let releaseLock;
+L0171 |   const lockEntered = new Promise((resolve) => { lockGate = { entered: resolve, wait: new Promise((release) => { releaseLock = release; }) }; });
+L0172 |   await panel.locator("#fill").click();
+L0173 |   await lockEntered;
+L0174 |   await panel.locator("#cancel").click();
+L0175 |   releaseLock();
+L0176 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0177 |   assert.equal(await target.locator("#name").inputValue(), "");
+L0178 |   assert.equal(await target.locator("#school").inputValue(), "");
+L0179 |   assert.equal(await target.locator("#intro").inputValue(), "");
+L0180 |   assert.equal(await target.frames()[1].locator("#website").inputValue(), "");
+L0181 |   assert.equal(await panel.locator("#resultList .result-row").count(), 0);
+L0182 |   console.log("PASS UI cancel while acquiring a delayed lock prevents all subsequent writes");
+L0183 |   await target.locator("#email").fill("user-change@example.com");
+L0184 |   await panel.locator("#fill").click(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0185 |   assert.equal(await target.locator("#name").inputValue(), "示例申请人");
+L0186 |   assert.equal(await target.locator("#school").inputValue(), "示例大学");
+L0187 |   assert.equal(await target.locator("#intro").inputValue(), profile.commonAnswers.selfIntroduction.zh);
+L0188 |   assert.equal(await target.locator("#email").inputValue(), "user-change@example.com");
+L0189 |   assert.equal(await target.frames()[1].locator("#website").inputValue(), "https://portfolio.example.com");
+L0190 |   assert.match(await panel.locator("#resultSummary").textContent(), /4\/5/);
+L0191 |   assert.equal(await panel.locator("#results").isVisible(), true);
+L0192 |   assert.equal(await panel.evaluate(() => !!(document.getElementById("results").compareDocumentPosition(document.getElementById("questions")) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+L0193 |   assert.equal(await panel.locator("#resultDone").evaluate((details) => details.open), false);
+L0194 |   assert.equal(await panel.locator('#resultList > .result-row').count(), 1);
+L0195 |   console.log("PASS UI puts fill results above the questions with unsuccessful rows visible and successful rows collapsed");
+L0196 |   assert.deepEqual(storage.local["applicationTracker.profile"], originalProfile);
+L0197 |   assert.equal(storage.local["applicationTracker.assistant.memories.v2"].length, 1);
+L0198 |   assert.equal(storage.local["applicationTracker.assistant.memories.v2"][0].confirmed, false);
+L0199 |   console.log("PASS UI fill preserves manual edits, profile bytes and unconfirmed memories");
+L0200 |   await panel.locator("#undo").click(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0201 |   assert.equal(await target.locator("#name").inputValue(), ""); assert.equal(await target.locator("#school").inputValue(), "");
+L0202 |   assert.equal(await target.locator("#intro").inputValue(), "");
+L0203 |   assert.equal(await target.locator("#email").inputValue(), "user-change@example.com");
+L0204 |   console.log("PASS UI undo restores only assistant-written fields");
+L0205 |   await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0206 |   const artifacts = path.join(root, "test-artifacts"); await mkdir(artifacts, { recursive: true });
+L0207 |   await panel.screenshot({ path: path.join(artifacts, "assistant-preview.png"), fullPage: true });
+L0208 |   assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+L0209 |   await panel.setViewportSize({ width: 320, height: 900 }); assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+L0210 |   console.log("PASS UI fits 320px and 420px widths without horizontal overflow");
+L0211 |   await panel.reload(); await panel.locator("#questions .question").first().waitFor(); assert.equal(await panel.locator("#questions .question").count(), 6);
+L0212 |   console.log("PASS UI session restores on reload");
+L0213 |   await target.reload(); await panel.waitForFunction(() => document.getElementById("fill").disabled);
+L0214 |   assert.match(await panel.locator("#message").textContent(), /变化|重新识别/);
+L0215 |   console.log("PASS UI detects navigation and disables stale plans");
+L0216 | 
+L0217 |   // Drive the full preparation pipeline with a delayed custom control and a local AI stub.
+L0218 |   // No external API request or real personal data is used.
+L0219 |   await target.goto(origin + "/apply");
+L0220 |   await target.evaluate(() => {
+L0221 |     document.body.innerHTML = `<form><section><h2>硕士教育</h2><label>学校所在地<input id="school-location"></label><div role="combobox" aria-label="学位" aria-controls="degree-menu" aria-expanded="false" tabindex="0" style="padding:16px"><span class="selected-value"></span></div><ul role="listbox" id="degree-menu" hidden></ul></section><section><h2>申请问题</h2><label>自我介绍<textarea id="intro"></textarea></label></section></form>`;
+L0222 |     const control = document.querySelector('[role="combobox"]');
+L0223 |     const menu = document.getElementById("degree-menu");
+L0224 |     const close = () => { menu.hidden = true; control.setAttribute("aria-expanded", "false"); };
+L0225 |     control.addEventListener("click", () => {
+L0226 |       if (control.getAttribute("aria-expanded") === "true") return close();
+L0227 |       menu.hidden = false; menu.innerHTML = ""; control.setAttribute("aria-expanded", "true");
+L0228 |       setTimeout(() => { menu.innerHTML = `<li role="option">Bachelor's degree</li><li role="option">Master's degree</li>`; }, 500);
+L0229 |     });
+L0230 |     control.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+L0231 |     menu.addEventListener("click", (event) => {
+L0232 |       if (!event.target.matches('[role="option"]')) return;
+L0233 |       control.querySelector(".selected-value").textContent = event.target.textContent; close();
+L0234 |     });
+L0235 |   });
+L0236 |   const privacyMemory = { id: "privacy-confirmed", question: "特殊确认题", answer: "SENTINEL_MEMORY_ANSWER_7731", language: "zh", entityId: "self", scope: "global", confirmed: true, updatedAt: "2026-10-13T00:00:00Z" };
+L0237 |   await writeStorage("local", { "applicationTracker.profile": { ...profile, masterDegreeZh: "硕士" }, "applicationTracker.aiSettings": { enabled: true, apiKey: "fixture-key", model: "fixture-model" }, "applicationTracker.assistant.memories.v2": [...storage.local["applicationTracker.assistant.memories.v2"], privacyMemory] });
+L0238 |   const sentBatches = [];
+L0239 |   const sentRequests = [];
+L0240 |   let rejectDraft = false;
+L0241 |   await panel.route("https://api.openai.com/v1/responses", async (route) => {
+L0242 |     const payload = route.request().postDataJSON();
+L0243 |     const batch = JSON.parse(payload.input[1].content);
+L0244 |     const format = payload.text.format.name;
+L0245 |     sentRequests.push({ payload, batch, format });
+L0246 |     if (format === "job_page_information") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "completed", output_text: JSON.stringify({ company: null, role: null, base: null, confidence: "low" }) }) });
+L0247 |     sentBatches.push(batch);
+L0248 |     if (format === "application_suggestions" && rejectDraft) return route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ error: { message: "Fixture rate limit" } }) });
+L0249 |     const output = format === "application_field_pairing"
+L0250 |       ? { pairs: batch.fields.map((field) => {
+L0251 |         const factId = field.label === "学位" ? "education.master.degree.zh" : field.label === "自我介绍" ? "common_answer.selfIntroduction.zh" : null;
+L0252 |         return { fieldId: field.fieldId, source: factId ? "fact" : "none", factId, memoryId: null, transform: "none" };
+L0253 |       }) }
+L0254 |       : { items: batch.fields.flatMap((field) => {
+L0255 |         if (field.label === "自我介绍") return [{ fieldId: field.fieldId, entityId: field.entityId, kind: "draft", factIds: [batch.facts.find((fact) => fact.id.includes("selfIntroduction") || fact.id.startsWith("education.")).id], optionId: null, text: "根据已确认资料准备的 AI 自我介绍草稿。" }];
+L0256 |         return [];
+L0257 |       }) };
+L0258 |     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "completed", output_text: JSON.stringify(output) }) });
+L0259 |   });
+L0260 |   await preparePage();
+L0261 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0262 |   const degree = panel.locator(".question").filter({ has: panel.locator('label', { hasText: /^学位/ }) });
+L0263 |   const location = panel.locator(".question").filter({ has: panel.locator('label', { hasText: /^学校所在地/ }) });
+L0264 |   const intro = panel.locator(".question").filter({ has: panel.locator('label', { hasText: /^自我介绍/ }) });
+L0265 |   assert.equal(await location.locator("[data-answer]").inputValue(), "");
+L0266 |   assert.equal(await location.locator("[data-selected]").isChecked(), false);
+L0267 |   assert.equal(await degree.locator("[data-answer]").inputValue(), "Master's degree");
+L0268 |   assert.equal(await degree.locator("[data-selected]").isChecked(), true);
+L0269 |   assert.equal(await intro.locator("[data-selected]").isChecked(), true);
+L0270 |   assert.equal(await intro.locator("[data-answer]").inputValue(), profile.commonAnswers.selfIntroduction.zh);
+L0271 |   assert.equal(sentRequests.filter((request) => request.format === "application_suggestions").length, 0);
+L0272 |   const pairings = sentRequests.filter((request) => request.format === "application_field_pairing");
+L0273 |   assert.ok(pairings.length > 0);
+L0274 |   for (const request of pairings) {
+L0275 |     const sent = JSON.stringify(request.payload);
+L0276 |     for (const privateValue of [profile.fullNameZh, profile.email, profile.masterUniversityZh, profile.website, profile.commonAnswers.selfIntroduction.zh, privacyMemory.answer, target.url()]) assert.equal(sent.includes(privateValue), false, privateValue);
+L0277 |     assert.equal(request.payload.store, false);
+L0278 |     assert.equal(request.payload.text.format.strict, true);
+L0279 |     assert.equal(request.payload.model, "fixture-model");
+L0280 |     assert.equal(Object.hasOwn(request.batch, "jobText"), false);
+L0281 |     assert.equal(Object.hasOwn(request.batch, "url"), false);
+L0282 |     assert.ok(request.batch.catalog.memories.some((memory) => memory.id === privacyMemory.id));
+L0283 |     assert.ok(request.batch.catalog.facts.every((fact) => !Object.hasOwn(fact, "value")));
+L0284 |   }
+L0285 |   assert.match(await panel.locator("#aiNote").textContent(), /不收资料内容|不接收资料内容/);
+L0286 |   console.log("PASS UI pairs questions from catalog names without sending profile values, memory answers, the page URL or job text");
+L0287 |   await intro.locator("[data-draft]").click();
+L0288 |   await intro.locator("[data-draft-confirmation]").waitFor();
+L0289 |   assert.match(await intro.textContent(), /将发送.*这道题.*岗位描述/);
+L0290 |   await intro.locator("[data-draft-cancel]").click();
+L0291 |   assert.equal(sentRequests.filter((request) => request.format === "application_suggestions").length, 0);
+L0292 |   assert.equal(await intro.locator("[data-answer]").inputValue(), profile.commonAnswers.selfIntroduction.zh);
+L0293 |   rejectDraft = true;
+L0294 |   await intro.locator("[data-draft]").click();
+L0295 |   await intro.locator("[data-draft-send]").click();
+L0296 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0297 |   assert.equal(await intro.locator("[data-answer]").inputValue(), profile.commonAnswers.selfIntroduction.zh);
+L0298 |   assert.equal(await target.locator("#intro").inputValue(), "");
+L0299 |   rejectDraft = false;
+L0300 |   await intro.locator("[data-draft]").click();
+L0301 |   await intro.locator("[data-draft-send]").click();
+L0302 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0303 |   assert.equal(await intro.locator("[data-answer]").inputValue(), "根据已确认资料准备的 AI 自我介绍草稿。");
+L0304 |   const drafts = sentRequests.filter((request) => request.format === "application_suggestions");
+L0305 |   assert.equal(drafts.length, 2);
+L0306 |   for (const { batch } of drafts) {
+L0307 |     assert.equal(batch.fields.length, 1);
+L0308 |     assert.equal(batch.fields[0].label, "自我介绍");
+L0309 |     assert.equal(Object.hasOwn(batch.fields[0], "answer"), false);
+L0310 |     assert.equal(Object.hasOwn(batch.fields[0], "value"), false);
+L0311 |     assert.equal(Object.hasOwn(batch, "url"), false);
+L0312 |     assert.ok(batch.facts.length > 0);
+L0313 |     assert.ok(batch.facts.every((fact) => /^common_answer\.selfIntroduction\.|^education\.|^experience\./.test(fact.id)));
+L0314 |     assert.equal(JSON.stringify(batch).includes(privacyMemory.answer), false);
+L0315 |     assert.equal(JSON.stringify(batch).includes(profile.email), false);
+L0316 |     assert.equal(JSON.stringify(batch).includes(profile.website), false);
+L0317 |   }
+L0318 |   console.log("PASS UI sends only one explicitly confirmed draft question, cancellation sends nothing and API errors preserve the original preview answer");
+L0319 |   assert.match(await intro.locator(".source").first().textContent(), /AI 草稿/);
+L0320 |   assert.equal(await intro.locator(".status.is-draft").isVisible(), true, "AI draft remains visibly marked in the compact review group");
+L0321 |   assert.equal(await target.locator('[role="combobox"] .selected-value').textContent(), "");
+L0322 |   assert.equal(await target.locator("#intro").inputValue(), "");
+L0323 |   assert.equal(await target.locator("#school-location").inputValue(), "");
+L0324 |   assert.equal(await target.locator("#degree-menu").isVisible(), false);
+L0325 |   assert.deepEqual((await degree.locator('[data-answer] option').allTextContents()).filter(Boolean).slice(-2), ["Bachelor's degree", "Master's degree"]);
+L0326 |   assert.ok(pairings.every(({ batch }) => !batch.fields.some((field) => field.label === "学位")), "Exact local degree matching should not send another AI request");
+L0327 |   assert.match(await panel.locator("#fill").textContent(), /填写\s*2\s*项/);
+L0328 |   // No per-question checking: the only write action is this explicit batch confirmation.
+L0329 |   await panel.locator("#fill").click(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0330 |   assert.equal(await target.locator('[role="combobox"] .selected-value').textContent(), "Master's degree");
+L0331 |   assert.equal(await target.locator("#intro").inputValue(), "根据已确认资料准备的 AI 自我介绍草稿。");
+L0332 |   assert.equal(await target.locator("#school-location").inputValue(), "");
+L0333 |   await panel.locator("#saveResults").click();
+L0334 |   assert.equal(await panel.locator("[data-learn]").count(), 2);
+L0335 |   assert.equal(await panel.locator("[data-learn-check]:checked").count(), 2);
+L0336 |   assert.equal(storage.local["applicationTracker.assistant.memories.v2"].length, 2);
+L0337 |   console.log("PASS UI previews delayed real options and validated AI prose, then fills both with one confirmation and previews all result memories");
+L0338 | 
+L0339 |   await panel.locator("#undo").click(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0340 |   assert.equal(await target.locator("#intro").inputValue(), "");
+L0341 |   // This custom control has no clear option; reset the synthetic fixture as a
+L0342 |   // user's manual clear before testing a fresh preview, not as an undo guarantee.
+L0343 |   await target.locator('[role="combobox"] .selected-value').evaluate((node) => { node.textContent = ""; });
+L0344 |   await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0345 |   await panel.locator("#clearSelection").click();
+L0346 |   await intro.locator("[data-answer]").fill("人工核对的草稿");
+L0347 |   assert.equal(await intro.locator("[data-selected]").isChecked(), true);
+L0348 |   await target.locator("form").evaluate((form) => form.insertAdjacentHTML("beforeend", '<section><h2>基本信息</h2><label>邮箱<input type="email" required></label></section>'));
+L0349 |   await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0350 |   assert.equal(await intro.locator("[data-answer]").inputValue(), "人工核对的草稿");
+L0351 |   assert.equal(await intro.locator("[data-selected]").isChecked(), true);
+L0352 |   assert.equal(await degree.locator("[data-selected]").isChecked(), false);
+L0353 |   const email = panel.locator(".question").filter({ has: panel.locator("label", { hasText: /^邮箱/ }) });
+L0354 |   assert.equal(await email.locator("[data-selected]").isChecked(), true);
+L0355 |   assert.equal(await panel.locator('[data-selected]:checked').count(), 2);
+L0356 |   assert.equal(await panel.locator(".question").count(), 4);
+L0357 |   assert.equal(await target.locator('input[type="email"]').inputValue(), "");
+L0358 |   assert.equal(await target.locator("#intro").inputValue(), "");
+L0359 |   console.log("PASS UI refresh preserves edited drafts and manual exclusions while new valid answers stay in preview until confirmation");
+L0360 | 
+L0361 |   await panel.locator("#language").selectOption("en");
+L0362 |   await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0363 |   assert.notEqual(await intro.locator("[data-answer]").inputValue(), "人工核对的草稿");
+L0364 |   assert.equal(await intro.locator("[data-selected]").isChecked(), false);
+L0365 |   assert.equal(await email.locator("[data-selected]").isChecked(), true);
+L0366 |   assert.equal(await panel.locator('[data-selected]:checked').count(), 1);
+L0367 |   assert.equal(await target.locator('input[type="email"]').inputValue(), "");
+L0368 |   console.log("PASS UI changing language discards old-language drafts while selecting valid new-language answers for preview");
+L0369 | 
+L0370 |   await panel.locator("#language").selectOption("zh");
+L0371 |   await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0372 |   await intro.locator("[data-answer]").fill("第一版回答");
+L0373 |   assert.equal(await intro.locator("[data-selected]").isChecked(), true);
+L0374 |   await panel.locator("#fill").click(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0375 |   assert.equal(await target.locator("#intro").inputValue(), "第一版回答");
+L0376 |   await target.locator("#intro").fill("");
+L0377 |   await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0378 |   await intro.locator("[data-answer]").fill("第二版回答");
+L0379 |   assert.equal(await intro.locator("[data-selected]").isChecked(), true);
+L0380 |   await panel.locator("#fill").click(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0381 |   assert.equal(await target.locator("#intro").inputValue(), "第二版回答");
+L0382 |   const introResults = panel.locator(".result-row").filter({ has: panel.locator('strong', { hasText: /^自我介绍$/ }) });
+L0383 |   assert.equal(await introResults.count(), 2);
+L0384 |   assert.equal(await panel.locator("[data-save-answer]").count(), 0);
+L0385 |   await panel.locator("#saveResults").click();
+L0386 |   const introLearning = panel.locator("[data-learn]").filter({ has: panel.locator('label', { hasText: /自我介绍/ }) });
+L0387 |   assert.equal(await introLearning.count(), 1);
+L0388 |   for (const checkbox of await panel.locator("[data-learn-check]").all()) await checkbox.uncheck();
+L0389 |   await introLearning.locator("[data-learn-check]").check();
+L0390 |   assert.equal(await introLearning.locator("[data-learn-answer]").inputValue(), "第二版回答");
+L0391 |   // A subsequent language change must not relabel a previously opened answer preview.
+L0392 |   await panel.locator("#language").selectOption("en");
+L0393 |   await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0394 |   assert.equal(await introLearning.locator("[data-learn-check]").isChecked(), true);
+L0395 |   await panel.locator("#saveLearned").click();
+L0396 |   await panel.waitForFunction(() => document.getElementById("learnPreview").hidden);
+L0397 |   const learned = storage.local["applicationTracker.assistant.memories.v2"].find((item) => item.answer === "第二版回答");
+L0398 |   assert.ok(learned); assert.equal(learned.language, "zh");
+L0399 |   assert.equal(learned.question, "自我介绍");
+L0400 |   console.log("PASS UI saves the chosen fill operation and preserves its original language across refreshes");
+L0401 | 
+L0402 |   await panel.locator("#menuButton").click();
+L0403 |   await panel.locator("#learn").click(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0404 |   assert.equal(await panel.locator("[data-learn]").count(), 3);
+L0405 |   const expectedMemories = await panel.locator("[data-learn]").evaluateAll((nodes) => nodes.map((node) => ({ question: node.querySelector("label").textContent.trim(), answer: node.querySelector("[data-learn-answer]").value })));
+L0406 |   assert.equal(await panel.locator("[data-learn-check]:checked").count(), 3);
+L0407 |   let releaseMemory;
+L0408 |   const memoryEntered = new Promise((resolve) => { memoryGate = { entered: resolve, wait: new Promise((release) => { releaseMemory = release; }) }; });
+L0409 |   await panel.locator("#saveLearned").click();
+L0410 |   await memoryEntered;
+L0411 |   assert.equal(await panel.locator("#saveLearned").isDisabled(), true);
+L0412 |   assert.equal(await panel.locator("#learn").isDisabled(), true);
+L0413 |   assert.equal(await panel.locator("#language").isDisabled(), true);
+L0414 |   assert.equal(await panel.locator("[data-learn-answer]:disabled").count(), 3);
+L0415 |   // Even a queued duplicate click cannot start a second mutable batch.
+L0416 |   await panel.locator("#saveLearned").dispatchEvent("click");
+L0417 |   releaseMemory();
+L0418 |   await panel.waitForFunction(() => document.getElementById("learnPreview").hidden && !document.getElementById("prepare").disabled);
+L0419 |   for (const expected of expectedMemories) {
+L0420 |     assert.ok(storage.local["applicationTracker.assistant.memories.v2"].some((item) => expected.question.endsWith(item.question) && item.answer === expected.answer && item.language === "en"));
+L0421 |   }
+L0422 |   console.log("PASS UI freezes multi-answer memory saves and locks the preview until the batch completes");
+L0423 | 
+L0424 |   await writeStorage("local", { "applicationTracker.assistant.memories.v2": [] });
+L0425 |   assert.equal(await panel.locator("#fill").isDisabled(), true);
+L0426 |   assert.match(await panel.locator("#message").textContent(), /问答记忆已更新/);
+L0427 |   console.log("PASS UI memory changes invalidate prepared answers");
+L0428 |   // Render labels only into pixels, so the DOM cannot supply their meaning.
+L0429 |   const visionFixture = async () => {
+L0430 |     await target.goto(origin + "/apply");
+L0431 |     await target.evaluate(() => {
+L0432 |       document.body.innerHTML = '<form><section><h2>申请信息</h2><canvas id="visual-label" width="420" height="90"></canvas><div><input id="image-field"></div></section><section><h2>联系信息</h2><label>邮箱<input id="email" type="email"></label><label>密码<input id="password" type="password" value="synthetic-password-secret"></label></section></form>';
+L0433 |       const canvas = document.getElementById("visual-label");
+L0434 |       const ctx = canvas.getContext("2d"); ctx.font = "22px sans-serif";
+L0435 |       ctx.fillText("本科教育", 10, 30); ctx.fillText("学校名称", 10, 75);
+L0436 |     });
+L0437 |   };
+L0438 |   const visualSettings = { enabled: true, visionEnabled: true, apiKey: "fixture-key", model: "fixture-model" };
+L0439 |   const visualProfile = { ...profile, bachelorUniversityZh: "截图测试本科大学", masterUniversityZh: "另一所硕士大学" };
+L0440 |   await panel.unroute("https://api.openai.com/v1/responses");
+L0441 |   const visualRequests = [];
+L0442 |   const visualTextRequests = [];
+L0443 |   let rejectVisual = false;
+L0444 |   await panel.route("https://api.openai.com/v1/responses", async (route) => {
+L0445 |     const payload = route.request().postDataJSON();
+L0446 |     const isVisual = payload.text.format.name === "application_visual_observations";
+L0447 |     if (!isVisual) visualTextRequests.push(payload);
+L0448 |     const batch = JSON.parse(isVisual ? payload.input[1].content[0].text : payload.input[1].content);
+L0449 |     if (isVisual) {
+L0450 |       visualRequests.push(payload);
+L0451 |       if (rejectVisual) return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: { message: "Image input unsupported by fixture model" } }) });
+L0452 |     }
+L0453 |     const output = isVisual
+L0454 |       ? { observations: batch.fields.filter((field) => field.label === "未命名问题").map((field) => ({ fieldId: field.fieldId, marker: field.marker, label: "学校名称", section: "本科教育", confidence: 0.98 })) }
+L0455 |       : payload.text.format.name === "job_page_information"
+L0456 |         ? { company: null, role: null, base: null, confidence: "low" }
+L0457 |       : payload.text.format.name === "application_field_pairing"
+L0458 |         ? { pairs: batch.fields.map((field) => ({ fieldId: field.fieldId, source: "none", factId: null, memoryId: null, transform: "none" })) }
+L0459 |         : { items: [] };
+L0460 |     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "completed", output_text: JSON.stringify(output) }) });
+L0461 |   });
+L0462 |   await visionFixture();
+L0463 |   await writeStorage("local", { "applicationTracker.profile": visualProfile, "applicationTracker.aiSettings": visualSettings });
+L0464 |   await panel.locator("#language").selectOption("zh");
+L0465 |   await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0466 |   assert.equal(captureCalls, 1);
+L0467 |   assert.equal(visualRequests.length, 1, await panel.locator("#visionStatus").textContent());
+L0468 |   const imagePayload = visualRequests[0];
+L0469 |   assert.equal(imagePayload.store, false);
+L0470 |   assert.equal(imagePayload.model, "fixture-model");
+L0471 |   assert.equal(imagePayload.input[1].content[1].type, "input_image");
+L0472 |   assert.match(imagePayload.input[1].content[1].image_url, /^data:image\/png;base64,/);
+L0473 |   assert.equal(imagePayload.input[1].content[1].detail, "high");
+L0474 |   assert.ok(!/synthetic-password-secret|截图测试本科大学|profile@example.com/.test(imagePayload.input[1].content[0].text));
+L0475 |   const imageSchool = panel.locator(".question").filter({ has: panel.locator("label", { hasText: /^学校名称$/ }) });
+L0476 |   assert.equal(await imageSchool.locator("[data-answer]").inputValue(), "截图测试本科大学");
+L0477 |   assert.equal(await imageSchool.locator("[data-selected]").isChecked(), true);
+L0478 |   assert.match(await imageSchool.locator(".status").textContent(), /请核对/);
+L0479 |   assert.match(await panel.locator("#visionStatus").textContent(), /辅助识别 1 项/);
+L0480 |   assert.equal(await target.locator("#image-field").inputValue(), "");
+L0481 |   assert.equal(await target.locator("#email").inputValue(), "");
+L0482 |   assert.ok(!JSON.stringify(storage).includes("data:image/"));
+L0483 |   await panel.screenshot({ path: path.join(artifacts, "assistant-visual-preview.png"), fullPage: true });
+L0484 |   await imageSchool.locator("[data-answer]").fill("人工核对的本科院校");
+L0485 |   await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0486 |   assert.equal(await imageSchool.locator("[data-answer]").inputValue(), "人工核对的本科院校");
+L0487 |   assert.equal(await imageSchool.locator("[data-selected]").isChecked(), true);
+L0488 |   assert.match(await imageSchool.textContent(), /截图辅助/);
+L0489 |   assert.equal(captureCalls, 1); assert.equal(visualRequests.length, 1);
+L0490 |   assert.equal(await target.locator("#image-field").inputValue(), "");
+L0491 |   console.log("PASS UI refreshing a visually identified question preserves its manual draft without asking vision to rewrite it");
+L0492 | 
+L0493 |   await expandQuestions();
+L0494 |   if (!await panel.locator("[data-binding]").isVisible()) await panel.locator(".binding > summary").click();
+L0495 |   await panel.locator("[data-binding]").selectOption("education.master");
+L0496 |   await panel.waitForFunction(() => document.getElementById("message").textContent.includes("已有你手改的答案"));
+L0497 |   assert.equal(await imageSchool.locator("[data-answer]").inputValue(), "人工核对的本科院校");
+L0498 |   assert.equal(await panel.locator("[data-binding]").inputValue(), "education.bachelor");
+L0499 |   await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0500 |   assert.equal(await imageSchool.locator("[data-answer]").inputValue(), "人工核对的本科院校");
+L0501 |   assert.equal(await panel.locator("[data-binding]").inputValue(), "education.bachelor");
+L0502 |   assert.equal(captureCalls, 1); assert.equal(visualRequests.length, 1);
+L0503 |   assert.equal(await target.locator("#image-field").inputValue(), "");
+L0504 |   console.log("PASS UI preserves a visual field's edited answer and education binding rather than silently changing its subject");
+L0505 |   await panel.locator("#fill").click(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0506 |   assert.equal(await target.locator("#image-field").inputValue(), "人工核对的本科院校");
+L0507 |   assert.equal(await target.locator("#email").inputValue(), profile.email);
+L0508 |   assert.equal(await target.locator("#password").inputValue(), "synthetic-password-secret");
+L0509 |   assert.ok(!JSON.stringify(storage).includes("data:image/"));
+L0510 |   console.log("PASS UI screenshot observations resolve a canvas-only label to bachelor facts, preview first and fill once without persisting images");
+L0511 | 
+L0512 |   await visionFixture();
+L0513 |   await writeStorage("local", { "applicationTracker.aiSettings": { ...visualSettings, visionEnabled: false } });
+L0514 |   await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0515 |   await expandQuestions();
+L0516 |   assert.equal(captureCalls, 1); assert.equal(visualRequests.length, 1);
+L0517 |   assert.equal(await panel.locator("#visionStatus").isVisible(), false);
+L0518 |   assert.equal(await panel.getByRole("textbox", { name: "未命名问题的答案", exact: true }).inputValue(), "");
+L0519 |   assert.equal(await panel.getByRole("textbox", { name: "邮箱的答案", exact: true }).inputValue(), profile.email);
+L0520 |   console.log("PASS UI vision opt-out sends no screenshot and preserves ordinary text preparation");
+L0521 | 
+L0522 |   // Start with a fresh, unresolved visual field; the prior manual education
+L0523 |   // binding is intentionally preserved by a refresh and must not mask this case.
+L0524 |   await visionFixture();
+L0525 |   await writeStorage("local", { "applicationTracker.aiSettings": visualSettings });
+L0526 |   activeTabId = 2;
+L0527 |   await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0528 |   await expandQuestions();
+L0529 |   assert.equal(captureCalls, 1); assert.equal(visualRequests.length, 1);
+L0530 |   assert.match(await panel.locator("#visionStatus").textContent(), /继续使用文字识别/);
+L0531 |   assert.equal(await panel.getByRole("textbox", { name: "邮箱的答案", exact: true }).inputValue(), profile.email);
+L0532 |   assert.equal(await target.locator("#image-field").inputValue(), "");
+L0533 |   activeTabId = 1;
+L0534 |   console.log("PASS UI an unrelated active tab prevents capture and falls back to the bound form's text preview");
+L0535 | 
+L0536 |   rejectVisual = true;
+L0537 |   await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0538 |   await expandQuestions();
+L0539 |   assert.equal(captureCalls, 2); assert.equal(visualRequests.length, 2);
+L0540 |   assert.match(await panel.locator("#visionStatus").textContent(), /继续使用文字识别.*400/);
+L0541 |   assert.equal(await panel.getByRole("textbox", { name: "邮箱的答案", exact: true }).inputValue(), profile.email);
+L0542 |   assert.equal(await target.locator("#image-field").inputValue(), "");
+L0543 |   assert.ok(!JSON.stringify(storage).includes("data:image/"));
+L0544 |   console.log("PASS UI an image API failure preserves the ordinary preview without writing or persisting a screenshot");
+L0545 | 
+L0546 |   rejectVisual = false;
+L0547 |   await visionFixture();
+L0548 |   await target.locator("section").first().evaluate((section) => section.insertAdjacentHTML("beforeend", '<label>专业<input id="major"></label>'));
+L0549 |   await writeStorage("local", { "applicationTracker.profile": { ...visualProfile, bachelorMajorZh: "本科专业", masterMajorZh: "硕士专业" } });
+L0550 |   await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0551 |   assert.equal(await imageSchool.locator("[data-answer]").inputValue(), "截图测试本科大学");
+L0552 |   const unresolvedMajor = panel.locator(".question").filter({ has: panel.locator("label", { hasText: /^专业$/ }) });
+L0553 |   assert.equal(await unresolvedMajor.locator("[data-answer]").inputValue(), "");
+L0554 |   assert.equal(await unresolvedMajor.locator("[data-selected]").isChecked(), false);
+L0555 |   assert.match(await unresolvedMajor.textContent(), /截图仅确认/);
+L0556 |   assert.equal(await target.locator("#image-field").inputValue(), "");
+L0557 |   assert.equal(await target.locator("#major").inputValue(), "");
+L0558 |   console.log("PASS UI a partial visual response cannot silently pair bachelor school with a master's major");
+L0559 |   await writeStorage("local", { "applicationTracker.aiSettings": { enabled: false } });
+L0560 |   await target.goto(origin + "/apply");
+L0561 |   childPermissionDenied = true;
+L0562 |   await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0563 |   assert.match(await panel.locator("#coverage").textContent(), /1\/2/);
+L0564 |   assert.equal(permissionRequests.length, 0, "Scanning must not request permissions automatically");
+L0565 |   const permissionButton = panel.getByRole("button", { name: "允许读取内嵌表单（embedded.example）", exact: true });
+L0566 |   await permissionButton.click();
+L0567 |   await panel.waitForFunction(() => document.getElementById("message").textContent.includes("尚未允许"));
+L0568 |   assert.deepEqual(permissionRequests[0], { request: { origins: ["https://embedded.example/*"] }, userGesture: true });
+L0569 |   assert.equal(await panel.locator("#questions .question").count(), 5);
+L0570 |   allowChildPermission = true;
+L0571 |   await permissionButton.click();
+L0572 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled && document.getElementById("coverage").textContent.includes("2/2"));
+L0573 |   assert.equal(await panel.locator("#framePermissions").isVisible(), false);
+L0574 |   assert.equal(await panel.locator("#questions .question").count(), 6);
+L0575 |   assert.equal(await target.frames()[1].locator("#website").inputValue(), "");
+L0576 |   console.log("PASS UI requests only the failed iframe origin during a user click, preserves denied preview and rescans after grant");
+L0577 | 
+L0578 |   await target.setContent('<!doctype html><title>其他页面</title><label>邮箱<input id="uncertain-email"></label>');
+L0579 |   await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0580 |   assert.match(await panel.locator("#pageTypeNotice").textContent(), /尚未确定页面类型/);
+L0581 |   assert.equal(await panel.locator("[data-selected]:checked").count(), 1);
+L0582 |   assert.equal(await target.locator("#uncertain-email").inputValue(), "");
+L0583 |   await target.setContent('<!doctype html><title>岗位详情</title><div class="job-description">工作职责：负责日常财务分析和报表编制。</div><label>邮箱<input id="job-email"></label>');
+L0584 |   await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0585 |   assert.equal(await panel.locator("[data-selected]:checked").count(), 1);
+L0586 |   assert.equal(await target.locator("#job-email").inputValue(), "");
+L0587 |   console.log("PASS UI keeps detected controls available on unknown or job-like pages and writes nothing before confirmation");
+L0588 | 
+L0589 |   await target.setContent('<!doctype html><title>信息表</title><input id="placeholder-question" placeholder="您的补充说明"><input id="unknown-question">');
+L0590 |   await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0591 |   assert.equal(await panel.locator("[data-label-warning]").count(), 2);
+L0592 |   assert.ok((await panel.locator("[data-label-warning]").allTextContents()).every((text) => text === "题目未识别"));
+L0593 |   console.log("PASS UI marks placeholder-only and unlabeled questions for review");
+L0594 | 
+L0595 |   const failedWriteFixture = async ({ reject = true, clear = false } = {}) => {
+L0596 |     await target.setContent('<!doctype html><title>申请信息</title><form><section><h2>基本信息</h2><label>姓名<input id="failed-name"></label><label>邮箱<input id="failed-email" type="email"></label></section></form>');
+L0597 |     await target.locator("#failed-name").evaluate((input, { reject, clear }) => {
+L0598 |       input.addEventListener("input", () => {
+L0599 |         if (clear) input.value = "";
+L0600 |         input.setCustomValidity(reject && input.value ? "Synthetic validation rejection" : "");
+L0601 |       });
+L0602 |     }, { reject, clear });
+L0603 |     await preparePage(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0604 |     await expandQuestions();
+L0605 |     await panel.locator("#clearSelection").click();
+L0606 |     await panel.getByRole("checkbox", { name: "选中姓名", exact: true }).check();
+L0607 |   };
+L0608 |   const completePanelAction = async (id) => {
+L0609 |     if (id === "#prepare") await preparePage(); else await panel.locator(id).click();
+L0610 |     await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0611 |   };
+L0612 |   const sessionKey = "applicationTracker.assistant.session.1";
+L0613 |   await failedWriteFixture();
+L0614 |   await completePanelAction("#fill");
+L0615 |   assert.equal(await target.locator("#failed-name").inputValue(), profile.fullNameZh);
+L0616 |   const failedChange = storage.session[sessionKey].results[0];
+L0617 |   assert.equal(failedChange.status, "failed"); assert.equal(failedChange.code, "VALIDATION_FAILED");
+L0618 |   assert.equal(failedChange.undoable, true); assert.equal(failedChange.before, ""); assert.equal(failedChange.after, profile.fullNameZh);
+L0619 |   assert.equal(await panel.locator("#undo").isDisabled(), false);
+L0620 |   assert.equal(await panel.locator("[data-save-answer]").count(), 0);
+L0621 |   assert.match(await panel.locator("#resultSummary").textContent(), /写入失败但可撤销 1 项/);
+L0622 |   await expandQuestions();
+L0623 |   await panel.getByRole("checkbox", { name: "选中邮箱", exact: true }).check();
+L0624 |   await completePanelAction("#fill");
+L0625 |   assert.equal(storage.session[sessionKey].results.length, 2);
+L0626 |   assert.equal(storage.session[sessionKey].results[0].operationId, failedChange.operationId);
+L0627 |   await completePanelAction("#undo");
+L0628 |   assert.equal(await target.locator("#failed-name").inputValue(), "");
+L0629 |   assert.equal(await target.locator("#failed-email").inputValue(), "");
+L0630 |   assert.ok(storage.session[sessionKey].results.every((result) => result.undone));
+L0631 |   assert.equal(await panel.locator("#undo").isDisabled(), true);
+L0632 |   console.log("PASS UI preserves failed assistant changes across later fills and undoes them without offering them as verified memories");
+L0633 | 
+L0634 |   await failedWriteFixture({ clear: true });
+L0635 |   await completePanelAction("#fill");
+L0636 |   const unchangedFailure = storage.session[sessionKey].results[0];
+L0637 |   assert.equal(unchangedFailure.status, "failed"); assert.equal(unchangedFailure.before, unchangedFailure.after);
+L0638 |   assert.equal(await target.locator("#failed-name").inputValue(), "");
+L0639 |   assert.equal(await panel.locator("#undo").isDisabled(), true);
+L0640 |   console.log("PASS UI leaves undo disabled when a failed write did not change the field");
+L0641 | 
+L0642 |   await failedWriteFixture({ reject: false });
+L0643 |   await panel.locator("#fill").click();
+L0644 |   await target.waitForFunction((expected) => document.getElementById("failed-name").value === expected, profile.fullNameZh);
+L0645 |   await target.locator("#failed-name").fill("人工修改的姓名");
+L0646 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0647 |   const userChange = storage.session[sessionKey].results[0];
+L0648 |   assert.equal(userChange.status, "skipped"); assert.equal(userChange.code, "USER_EDITED");
+L0649 |   assert.notEqual(userChange.before, userChange.after);
+L0650 |   assert.equal(await target.locator("#failed-name").inputValue(), "人工修改的姓名");
+L0651 |   assert.equal(await panel.locator("#undo").isDisabled(), true);
+L0652 |   console.log("PASS UI never treats a user's trusted edit during a failed operation as an assistant change");
+L0653 | 
+L0654 |   await failedWriteFixture();
+L0655 |   await completePanelAction("#fill");
+L0656 |   const completedFailure = storage.session[sessionKey].results[0];
+L0657 |   // Recreate the persisted state at an interrupted response boundary. The real
+L0658 |   // page bridge still owns the completed operation and supplies its cached result.
+L0659 |   storage.session[sessionKey].pending = Object.fromEntries(["operationId", "fieldId", "answer", "undo", "label", "contextPath", "entityId", "language", "pageUrl"].map((key) => [key, completedFailure[key]]));
+L0660 |   storage.session[sessionKey].results = [];
+L0661 |   const interruptedItem = storage.session[sessionKey].plan.find((item) => item.fieldId === completedFailure.fieldId);
+L0662 |   Object.assign(interruptedItem, { value: "", status: "ready", selected: true });
+L0663 |   await panel.reload();
+L0664 |   await panel.waitForFunction(() => document.getElementById("resultSummary").textContent.includes("写入失败但可撤销 1 项"));
+L0665 |   assert.equal(await panel.locator("#undo").isDisabled(), false);
+L0666 |   assert.equal(storage.session[sessionKey].results.length, 1);
+L0667 |   await target.locator("#failed-name").fill("失败后的人工修正");
+L0668 |   await completePanelAction("#undo");
+L0669 |   assert.equal(await target.locator("#failed-name").inputValue(), "失败后的人工修正");
+L0670 |   assert.equal(storage.session[sessionKey].results[0].undone, undefined);
+L0671 |   assert.equal(storage.session[sessionKey].results[0].undoBlocked, true);
+L0672 |   assert.equal(await panel.locator("#undo").isDisabled(), true);
+L0673 |   assert.match(await panel.locator("#resultList").textContent(), /撤销未完成/);
+L0674 |   console.log("PASS UI recovers failed changes after interruption and refuses undo after a later manual correction");
+L0675 | 
+L0676 |   const cleanupFixture = async (mode) => {
+L0677 |     await target.setContent('<!doctype html><title>申请信息</title><form><section><h2>硕士教育</h2><div id="cleanup-select" role="combobox" aria-label="学位" aria-controls="cleanup-menu" aria-expanded="false" tabindex="0" style="padding:16px"><span class="selected-value"></span></div><ul id="cleanup-menu" role="listbox" hidden><li role="option">Bachelor\'s degree</li><li role="option">Master\'s degree</li></ul><p id="cleanup-error" data-error hidden>Synthetic validation rejection</p></section></form>');
+L0678 |     await target.evaluate((mode) => {
+L0679 |       const control = document.getElementById("cleanup-select");
+L0680 |       const selected = control.querySelector(".selected-value");
+L0681 |       const menu = document.getElementById("cleanup-menu");
+L0682 |       const close = () => { menu.hidden = true; control.setAttribute("aria-expanded", "false"); };
+L0683 |       let hasSelection = false;
+L0684 |       control.addEventListener("click", () => {
+L0685 |         if (control.getAttribute("aria-expanded") === "true") return close();
+L0686 |         menu.hidden = false; control.setAttribute("aria-expanded", "true");
+L0687 |       });
+L0688 |       menu.addEventListener("click", (event) => {
+L0689 |         if (!event.target.matches('[role="option"]')) return;
+L0690 |         selected.textContent = event.target.textContent;
+L0691 |         hasSelection = true;
+L0692 |         if (mode === "validation-overwrite") document.getElementById("cleanup-error").hidden = false;
+L0693 |         // Keep the popup open after selection, so dismissal occurs only after
+L0694 |         // verification. This exposes the real bridge's cleanup window.
+L0695 |       });
+L0696 |       control.addEventListener("keydown", (event) => {
+L0697 |         if (event.key !== "Escape") return;
+L0698 |         if (!hasSelection) return close(); // Option inspection must stay ordinary.
+L0699 |         control.dataset.cleanupStarted = "true";
+L0700 |         control.dataset.valueBeforeCleanup = selected.textContent;
+L0701 |         if (mode !== "trusted-edit") setTimeout(() => { selected.textContent = "Bachelor's degree"; }, 120);
+L0702 |         setTimeout(close, 450);
+L0703 |       });
+L0704 |     }, mode);
+L0705 |     await completePanelAction("#prepare");
+L0706 |     await expandQuestions();
+L0707 |     await panel.getByRole("combobox", { name: "学位的答案", exact: true }).selectOption("Master's degree");
+L0708 |     assert.equal(await panel.getByRole("checkbox", { name: "选中学位", exact: true }).isChecked(), true);
+L0709 |   };
+L0710 | 
+L0711 |   await cleanupFixture("trusted-edit");
+L0712 |   await panel.locator("#fill").click();
+L0713 |   await target.waitForFunction(() => document.getElementById("cleanup-select").dataset.cleanupStarted === "true");
+L0714 |   assert.equal(await target.locator("#cleanup-select").getAttribute("data-value-before-cleanup"), "Master's degree");
+L0715 |   await target.getByRole("option", { name: "Bachelor's degree", exact: true }).click();
+L0716 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0717 |   const cleanupUserEdit = storage.session[sessionKey].results[0];
+L0718 |   assert.equal(cleanupUserEdit.status, "skipped"); assert.equal(cleanupUserEdit.code, "USER_EDITED");
+L0719 |   assert.equal(await target.locator("#cleanup-select .selected-value").textContent(), "Bachelor's degree");
+L0720 |   assert.equal(await panel.locator("#undo").isDisabled(), true);
+L0721 |   assert.equal(await panel.locator("[data-save-answer]").count(), 0);
+L0722 |   console.log("PASS UI rejects a trusted edit during popup dismissal after verification instead of reporting a successful fill");
+L0723 | 
+L0724 |   await cleanupFixture("validation-overwrite");
+L0725 |   await completePanelAction("#fill");
+L0726 |   const cleanupValidation = storage.session[sessionKey].results[0];
+L0727 |   assert.equal(cleanupValidation.status, "failed"); assert.equal(cleanupValidation.code, "VALIDATION_FAILED");
+L0728 |   assert.equal(await target.locator("#cleanup-select").getAttribute("data-value-before-cleanup"), "Master's degree");
+L0729 |   assert.equal(await target.locator("#cleanup-select .selected-value").textContent(), "Bachelor's degree");
+L0730 |   assert.equal(cleanupValidation.undoable, false);
+L0731 |   assert.equal(await panel.locator("#undo").isDisabled(), true);
+L0732 |   assert.equal(await panel.locator("[data-save-answer]").count(), 0);
+L0733 |   console.log("PASS UI does not claim a site's different value written during cleanup after validation failed");
+L0734 | 
+L0735 |   await cleanupFixture("verified-overwrite");
+L0736 |   await completePanelAction("#fill");
+L0737 |   const cleanupOverwrite = storage.session[sessionKey].results[0];
+L0738 |   assert.equal(cleanupOverwrite.status, "failed"); assert.equal(cleanupOverwrite.code, "VALUE_NOT_RETAINED");
+L0739 |   assert.equal(await target.locator("#cleanup-select").getAttribute("data-value-before-cleanup"), "Master's degree");
+L0740 |   assert.equal(await target.locator("#cleanup-select .selected-value").textContent(), "Bachelor's degree");
+L0741 |   assert.equal(cleanupOverwrite.undoable, false);
+L0742 |   assert.equal(await panel.locator("#undo").isDisabled(), true);
+L0743 |   assert.equal(await panel.locator("[data-save-answer]").count(), 0);
+L0744 |   console.log("PASS UI checks the final value after popup dismissal and rejects a previously verified value that the site replaced");
+L0745 | 
+L0746 |   await target.goto(origin + "/apply");
+L0747 |   await writeStorage("local", { "applicationTracker.aiSettings": { ...visualSettings, visionEnabled: false } });
+L0748 |   await completePanelAction("#prepare");
+L0749 |   const staleIntro = panel.locator('.question').filter({ has: panel.locator('label', { hasText: /^自我介绍/ }) });
+L0750 |   await staleIntro.locator("[data-draft]").click();
+L0751 |   await staleIntro.locator("[data-draft-confirmation]").waitFor();
+L0752 |   const draftCountBeforeStale = visualTextRequests.filter((request) => request.text.format.name === "application_suggestions").length;
+L0753 |   await target.reload();
+L0754 |   await panel.waitForFunction(() => document.getElementById("fill").disabled && document.getElementById("message").textContent.includes("变化"));
+L0755 |   const sendAfterStale = staleIntro.locator("[data-draft-send]");
+L0756 |   assert.ok(await sendAfterStale.count() === 0 || await sendAfterStale.isDisabled());
+L0757 |   if (await sendAfterStale.count()) await sendAfterStale.dispatchEvent("click");
+L0758 |   assert.equal(visualTextRequests.filter((request) => request.text.format.name === "application_suggestions").length, draftCountBeforeStale);
+L0759 |   assert.equal(await target.locator("#intro").inputValue(), "");
+L0760 |   console.log("PASS UI revokes a draft confirmation after page changes and a queued send cannot issue an AI request");
+L0761 |   await writeStorage("local", { "applicationTracker.aiSettings": { enabled: false } });
+L0762 | 
+L0763 |   await target.goto(origin + "/apply");
+L0764 |   await target.evaluate(() => {
+L0765 |     document.body.innerHTML = `<form><section><h2>申请问题</h2>${Array.from({ length: 25 }, (_, index) => `<label>补充说明 ${index + 1}<textarea required></textarea></label>`).join("")}</section></form>`;
+L0766 |   });
+L0767 |   await completePanelAction("#prepare");
+L0768 |   const visibleQuestionCount = () => panel.locator(".question").evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().height > 0).length);
+L0769 |   assert.equal(await panel.locator('.question').count(), 25);
+L0770 |   assert.equal(await visibleQuestionCount(), 15);
+L0771 |   await panel.locator("#showAll").click();
+L0772 |   assert.equal(await panel.locator('.question').count(), 25);
+L0773 |   assert.equal(await visibleQuestionCount(), 25);
+L0774 |   await panel.locator("#showAll").click();
+L0775 |   assert.equal(await visibleQuestionCount(), 15);
+L0776 |   await panel.locator("[data-more-toggle]").click();
+L0777 |   assert.equal(await panel.locator('.question').count(), 25);
+L0778 |   assert.equal(await visibleQuestionCount(), 25);
+L0779 |   console.log("PASS UI renders all 25 attention questions while hiding overflow, and normal expand controls reveal them without deleting rows");
+L0780 | 
+L0781 |   const recordCount = () => (storage.local["applicationTracker.records"] || []).length;
+L0782 |   const recordBaseline = recordCount();
+L0783 |   const recordFixture = async (structured = true) => {
+L0784 |     await target.goto(origin + "/apply");
+L0785 |     await target.evaluate((structured) => {
+L0786 |       document.title = "填写简历";
+L0787 |       document.body.innerHTML = '<form><section><h2>基本信息</h2><label>姓名<input id="record-name"></label><label>邮箱<input id="record-email" type="email"></label></section></form>';
+L0788 |       if (structured) {
+L0789 |         const node = document.createElement("script"); node.type = "application/ld+json";
+L0790 |         node.textContent = JSON.stringify({ "@type": "JobPosting", title: "分析师", hiringOrganization: { name: "示例投递公司" }, jobLocation: { address: { addressLocality: "香港" } } });
+L0791 |         document.head.appendChild(node);
+L0792 |       }
+L0793 |     }, structured);
+L0794 |   };
+L0795 |   await recordFixture();
+L0796 |   await completePanelAction("#prepare");
+L0797 |   assert.equal(await panel.locator("#recordCard").isVisible(), false);
+L0798 |   assert.equal(recordCount(), recordBaseline);
+L0799 |   await completePanelAction("#fill");
+L0800 |   await panel.waitForFunction(() => document.getElementById("recordRole")?.value === "分析师");
+L0801 |   assert.equal(await panel.locator("#recordCard").isVisible(), true);
+L0802 |   assert.equal(await panel.locator("#recordCompany").inputValue(), "示例投递公司");
+L0803 |   assert.match(await panel.locator("#recordCard [data-record-origin]").textContent(), /结构化数据/);
+L0804 |   assert.equal(recordCount(), recordBaseline);
+L0805 |   assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+L0806 |   await panel.locator("#recordCard").scrollIntoViewIfNeeded();
+L0807 |   await panel.screenshot({ path: path.join(artifacts, "assistant-record-card.png"), fullPage: true });
+L0808 |   console.log("PASS UI prepares structured job information without saving and shows its source in the record card only after filling");
+L0809 | 
+L0810 |   await panel.locator("#saveRecord").click();
+L0811 |   await panel.waitForFunction(() => document.getElementById("recordCard")?.textContent.includes("已记录 ✓") && !document.getElementById("prepare").disabled);
+L0812 |   assert.equal(recordCount(), recordBaseline + 1);
+L0813 |   const savedRecord = storage.local["applicationTracker.records"].at(-1);
+L0814 |   assert.deepEqual([savedRecord.company, savedRecord.role, savedRecord.portalLink, savedRecord.status, savedRecord.appliedDate], ["示例投递公司", "分析师", target.url(), "applied", toDateInputValue()]);
+L0815 |   await panel.reload();
+L0816 |   await panel.waitForFunction(() => document.getElementById("recordCard")?.textContent.includes("已记录 ✓"));
+L0817 |   assert.equal(await panel.locator("#recordCard #saveRecord, #recordCard #saveRecordAnyway").count(), 0);
+L0818 |   assert.equal(recordCount(), recordBaseline + 1);
+L0819 |   console.log("PASS UI saves a record only after a click, preserves the correct page and date, and restores its saved state on panel reload");
+L0820 | 
+L0821 |   await recordFixture();
+L0822 |   await completePanelAction("#prepare");
+L0823 |   await completePanelAction("#fill");
+L0824 |   await panel.locator("#saveRecordAnyway").waitFor();
+L0825 |   assert.match(await panel.locator("#recordCard").textContent(), /已记录过：示例投递公司.*分析师/);
+L0826 |   assert.equal(recordCount(), recordBaseline + 1);
+L0827 |   await panel.locator("#recordRole").fill("人工核对岗位");
+L0828 |   assert.equal(await panel.locator("#saveRecordAnyway").isDisabled(), true);
+L0829 |   await panel.locator("#recordRole").press("Tab");
+L0830 |   await panel.waitForFunction(() => document.getElementById("saveRecordAnyway") && !document.getElementById("saveRecordAnyway").disabled);
+L0831 |   assert.equal(await panel.locator("#recordRole").inputValue(), "人工核对岗位");
+L0832 |   assert.equal(recordCount(), recordBaseline + 1);
+L0833 |   await panel.locator("#saveRecordAnyway").click();
+L0834 |   await panel.waitForFunction(() => document.getElementById("recordCard")?.textContent.includes("已记录 ✓") && !document.getElementById("prepare").disabled);
+L0835 |   assert.equal(recordCount(), recordBaseline + 2);
+L0836 |   assert.equal(storage.local["applicationTracker.records"].at(-1).role, "人工核对岗位");
+L0837 |   console.log("PASS UI rechecks duplicates after an edit and blur, and records again only after the separate still-record confirmation");
+L0838 | 
+L0839 |   await recordFixture(false);
+L0840 |   await completePanelAction("#prepare");
+L0841 |   await completePanelAction("#fill");
+L0842 |   await panel.locator("#recordRecent").waitFor();
+L0843 |   assert.equal(await panel.locator("#recordCompany").inputValue(), "");
+L0844 |   assert.equal(await panel.locator("#recordRole").inputValue(), "");
+L0845 |   await panel.locator("#saveRecordAnyway").click();
+L0846 |   await panel.locator("#recordCard [data-record-error]").waitFor();
+L0847 |   assert.match(await panel.locator("#recordCard [data-record-error]").textContent(), /请填写公司.*请填写岗位/);
+L0848 |   assert.equal(recordCount(), recordBaseline + 2);
+L0849 |   await panel.locator("#recordRecent").selectOption("0");
+L0850 |   await panel.waitForFunction(() => document.getElementById("recordRole")?.value === "分析师");
+L0851 |   assert.equal(await panel.locator("#recordCompany").inputValue(), "示例投递公司");
+L0852 |   assert.match(await panel.locator("#recordCard [data-record-origin]").textContent(), /最近岗位/);
+L0853 |   assert.equal(recordCount(), recordBaseline + 2);
+L0854 |   console.log("PASS UI keeps recent jobs as unselected candidates, reports empty required record fields inline and fills a recent job only after selection");
+L0855 | 
+L0856 |   await panel.unroute("https://api.openai.com/v1/responses");
+L0857 |   let releaseJobInfo;
+L0858 |   let jobRequested = false;
+L0859 |   const jobGate = new Promise((resolve) => { releaseJobInfo = resolve; });
+L0860 |   await panel.route("https://api.openai.com/v1/responses", async (route) => {
+L0861 |     const payload = route.request().postDataJSON(), batch = JSON.parse(payload.input[1].content);
+L0862 |     const format = payload.text.format.name;
+L0863 |     let output;
+L0864 |     if (format === "job_page_information") {
+L0865 |       jobRequested = true; await jobGate;
+L0866 |       output = { company: "AI 识别公司", role: "AI 识别岗位", base: "香港", confidence: "medium" };
+L0867 |     } else if (format === "application_field_pairing") output = { pairs: batch.fields.map((field) => ({ fieldId: field.fieldId, source: "none", factId: null, memoryId: null, transform: "none" })) };
+L0868 |     else output = { items: [] };
+L0869 |     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "completed", output_text: JSON.stringify(output) }) });
+L0870 |   });
+L0871 |   await recordFixture(false);
+L0872 |   await writeStorage("local", { "applicationTracker.aiSettings": { ...visualSettings, visionEnabled: false } });
+L0873 |   const jobStarted = panel.waitForRequest((request) => request.url() === "https://api.openai.com/v1/responses" && request.postDataJSON().text.format.name === "job_page_information");
+L0874 |   await completePanelAction("#prepare");
+L0875 |   await jobStarted;
+L0876 |   await completePanelAction("#fill");
+L0877 |   assert.equal(jobRequested, true);
+L0878 |   await panel.locator("#recordCompany").fill("手动填写公司");
+L0879 |   await panel.locator("#recordRole").fill("手动填写岗位");
+L0880 |   await panel.locator("#recordRole").fill("");
+L0881 |   releaseJobInfo();
+L0882 |   await panel.waitForFunction(async () => {
+L0883 |     const key = "applicationTracker.assistant.session.1";
+L0884 |     return (await chrome.storage.session.get(key))[key]?.recordDraft?.base === "香港";
+L0885 |   });
+L0886 |   assert.equal(await panel.locator("#recordCompany").inputValue(), "手动填写公司");
+L0887 |   assert.equal(await panel.locator("#recordRole").inputValue(), "");
+L0888 |   assert.equal(recordCount(), recordBaseline + 2);
+L0889 |   console.log("PASS UI a late public job AI response preserves manual company edits and a deliberately cleared role");
+L0890 | 
+L0891 |   await panel.locator("#recordRole").fill("人工岗位");
+L0892 |   await panel.locator("#recordRole").press("Tab");
+L0893 |   await panel.waitForFunction(() => document.getElementById("saveRecordAnyway") && !document.getElementById("saveRecordAnyway").disabled);
+L0894 |   let releaseRecord;
+L0895 |   const recordEntered = new Promise((resolve) => { recordGate = { entered: resolve, wait: new Promise((release) => { releaseRecord = release; }) }; });
+L0896 |   await panel.locator("#saveRecordAnyway").click();
+L0897 |   await recordEntered;
+L0898 |   assert.equal(await panel.locator("#recordCompany").isDisabled(), true);
+L0899 |   assert.equal(await panel.locator("#recordRole").isDisabled(), true);
+L0900 |   assert.equal(await panel.locator("#prepare").isDisabled(), true);
+L0901 |   await panel.locator("#saveRecordAnyway").dispatchEvent("click");
+L0902 |   await target.reload();
+L0903 |   await panel.evaluate(() => chrome.tabs.onUpdated.emit(1, { status: "loading" }));
+L0904 |   releaseRecord();
+L0905 |   await panel.waitForFunction(() => document.getElementById("recordCard")?.textContent.includes("已记录 ✓") && !document.getElementById("prepare").disabled);
+L0906 |   assert.equal(recordCount(), recordBaseline + 3);
+L0907 |   assert.match(await panel.locator("#recordCard").textContent(), /已记录.*页面已变化/);
+L0908 |   assert.ok(storage.session[sessionKey].recordSaved?.id);
+L0909 |   assert.equal(storage.local["applicationTracker.records"].at(-1).role, "人工岗位");
+L0910 |   console.log("PASS UI freezes record saving, rejects duplicate clicks and keeps a committed save marked successful when navigation precedes its response");
+L0911 |   await panel.unroute("https://api.openai.com/v1/responses");
+L0912 |   const aliasLabel = "请举例说明你是如何解决问题的", broadLabel = "你如何处理工作中信息不完整的情况？";
+L0913 |   const openMemory = { id: "open-memory-review", question: "分享一个克服困难的经历", answer: "已确认的解决问题经历", language: "zh", entityId: "self", scope: "global", confirmed: true, updatedAt: "2026-10-14T00:00:00Z" };
+L0914 |   let broadDraftRequests = 0;
+L0915 |   await panel.route("https://api.openai.com/v1/responses", async (route) => {
+L0916 |     const payload = route.request().postDataJSON(), batch = JSON.parse(payload.input[1].content), format = payload.text.format.name;
+L0917 |     let output;
+L0918 |     if (format === "application_field_pairing") {
+L0919 |       assert.ok(!JSON.stringify(batch).includes(openMemory.answer));
+L0920 |       output = { pairs: batch.fields.map((field) => ({ fieldId: field.fieldId, source: field.label === aliasLabel ? "memory" : "none", memoryId: field.label === aliasLabel ? openMemory.id : null, factId: null, transform: "none" })) };
+L0921 |     } else if (format === "application_suggestions") {
+L0922 |       broadDraftRequests++;
+L0923 |       assert.equal(batch.fields.length, 1); assert.equal(batch.fields[0].label, broadLabel);
+L0924 |       assert.ok(batch.facts.length); assert.equal(Object.hasOwn(batch, "url"), false);
+L0925 |       assert.ok(!JSON.stringify(batch).includes(profile.email));
+L0926 |       output = { items: [{ fieldId: batch.fields[0].fieldId, entityId: "self", kind: "draft", factIds: [batch.facts[0].id], text: "经确认资料整理的长文本草稿。", optionId: null }] };
+L0927 |     } else output = { company: null, role: null, base: null, confidence: "low" };
+L0928 |     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "completed", output_text: JSON.stringify(output) }) });
+L0929 |   });
+L0930 |   await writeStorage("local", { "applicationTracker.profile": profile, "applicationTracker.aiSettings": { enabled: true, apiKey: "fixture-key", model: "fixture-model", visionEnabled: false }, "applicationTracker.assistant.memories.v2": [openMemory] });
+L0931 |   await target.setContent(`<!doctype html><title>申请表</title><label>${aliasLabel}<textarea id="alias-memory"></textarea></label><label>${broadLabel}<textarea id="broad-text"></textarea></label>`);
+L0932 |   await completePanelAction("#prepare"); await expandQuestions();
+L0933 |   const alias = panel.locator(".question").filter({ has: panel.getByRole("textbox", { name: aliasLabel + "的答案", exact: true }) });
+L0934 |   assert.equal(await alias.locator("[data-answer]").inputValue(), openMemory.answer);
+L0935 |   assert.equal(await alias.locator("[data-selected]").isChecked(), false);
+L0936 |   assert.equal(await panel.locator("#fill").isDisabled(), true);
+L0937 |   assert.equal(await target.locator("#alias-memory").inputValue(), "");
+L0938 |   await alias.locator("[data-selected]").check(); await completePanelAction("#fill");
+L0939 |   assert.equal(await target.locator("#alias-memory").inputValue(), openMemory.answer);
+L0940 |   assert.equal(await target.locator("#broad-text").inputValue(), "");
+L0941 |   assert.equal(await panel.locator("#countSkip").textContent(), "没资料 1");
+L0942 |   assert.equal(await panel.locator("#barActions #prepare").count(), 0);
+L0943 |   console.log("PASS UI rephrased prose memory stays unselected until checked, and filled answers leave the skip count");
+L0944 |   const broad = panel.locator(".question").filter({ has: panel.getByRole("textbox", { name: broadLabel + "的答案", exact: true }) });
+L0945 |   await broad.locator("[data-draft]").click(); await broad.locator("[data-draft-confirmation]").waitFor();
+L0946 |   assert.equal(broadDraftRequests, 0);
+L0947 |   await broad.locator("[data-draft-cancel]").click(); assert.equal(broadDraftRequests, 0);
+L0948 |   await broad.locator("[data-draft]").click(); await broad.locator("[data-draft-confirmation]").waitFor();
+L0949 |   await broad.locator("[data-draft-send]").click(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L0950 |   assert.equal(broadDraftRequests, 1);
+L0951 |   assert.equal(await broad.locator("[data-answer]").inputValue(), "经确认资料整理的长文本草稿。");
+L0952 |   assert.equal(await target.locator("#broad-text").inputValue(), "");
+L0953 |   await completePanelAction("#fill"); assert.equal(await target.locator("#broad-text").inputValue(), "经确认资料整理的长文本草稿。");
+L0954 |   await writeStorage("local", { "applicationTracker.profile": { email: profile.email } });
+L0955 |   await target.setContent('<!doctype html><title>申请表</title><label>请说明你的解决问题思路<textarea id="no-draft-facts"></textarea></label>');
+L0956 |   await completePanelAction("#prepare"); await expandQuestions();
+L0957 |   assert.equal(await panel.locator("[data-draft]").count(), 1);
+L0958 |   assert.equal(await panel.locator("[data-draft]").isDisabled(), true);
+L0959 |   assert.match(await panel.locator("#questions").textContent(), /暂无可引用资料/);
+L0960 |   assert.equal(broadDraftRequests, 1);
+L0961 |   console.log("PASS UI an arbitrary long-text question sends only its confirmed fact batch and waits for fill confirmation");
+L0962 | 
+L0963 |   await writeStorage("local", { "applicationTracker.profile": profile, "applicationTracker.aiSettings": { enabled: false } });
+L0964 |   await target.setContent('<!doctype html><title>站点访问恢复</title><label>姓名<input id="permission-name"></label>');
+L0965 |   const permissionsBefore = permissionRequests.length;
+L0966 |   mainPermissionDenied = true;
+L0967 |   await completePanelAction("#prepare"); await panel.locator("#allowPageAccess").waitFor();
+L0968 |   assert.match(await panel.locator("#message").textContent(), /尚未获得.*读取权限/);
+L0969 |   assert.equal(await panel.locator("#targetTitle").textContent(), "站点访问恢复");
+L0970 |   assert.equal(permissionRequests.length, permissionsBefore, "Scanning must never request a permission");
+L0971 |   assert.equal(await panel.locator("#fill").isDisabled(), true, "An unsuccessful rescan invalidates the old preview");
+L0972 |   await panel.locator("#allowPageAccess").click();
+L0973 |   await panel.waitForFunction(() => !document.getElementById("allowPageAccess").disabled);
+L0974 |   assert.match(await panel.locator("#message").textContent(), /尚未允许/);
+L0975 |   assert.equal(await target.locator("#permission-name").inputValue(), "");
+L0976 |   assert.deepEqual(permissionRequests.at(-1).request, { origins: [origin + "/*"] });
+L0977 |   assert.equal(permissionRequests.at(-1).userGesture, true);
+L0978 |   allowMainPermission = true;
+L0979 |   await panel.locator("#allowPageAccess").click();
+L0980 |   await panel.waitForFunction(() => document.getElementById("allowPageAccess").hidden && !document.getElementById("prepare").disabled && !document.getElementById("fill").disabled);
+L0981 |   assert.equal(await target.locator("#permission-name").inputValue(), "", "A grant prepares a preview without filling");
+L0982 |   assert.equal(permissionRequests.length, permissionsBefore + 2);
+L0983 |   console.log("PASS UI requests only the failed main site after a user click, supports denial and retry, and previews without filling");
+L0984 | 
+L0985 |   mainScriptFault = true;
+L0986 |   await completePanelAction("#prepare");
+L0987 |   await panel.waitForFunction(() => document.getElementById("message").textContent.includes("PAGE_SCAN_FAILED"));
+L0988 |   assert.equal(await panel.locator("#allowPageAccess").isVisible(), false);
+L0989 |   assert.equal(await panel.locator("#fill").isDisabled(), true);
+L0990 |   assert.equal((await panel.locator("#message").textContent()).includes("private-token"), false);
+L0991 |   assert.equal(permissionRequests.length, permissionsBefore + 2);
+L0992 |   // A grant may succeed while the page's scan itself still fails. Report that
+L0993 |   // separate failure rather than leaving the panel stuck on 'scanning'.
+L0994 |   mainPermissionDenied = true;
+L0995 |   await completePanelAction("#prepare"); await panel.locator("#allowPageAccess").waitFor();
+L0996 |   await panel.locator("#allowPageAccess").click();
+L0997 |   await panel.waitForFunction(() => document.getElementById("message").textContent.includes("PAGE_SCAN_FAILED") && !document.getElementById("prepare").disabled);
+L0998 |   assert.equal(await panel.locator("#allowPageAccess").isVisible(), false);
+L0999 |   assert.equal(permissionRequests.length, permissionsBefore + 3);
+L1000 |   mainScriptFault = false;
+L1001 |   console.log("PASS UI keeps script failures separate from access requests and disables the old preview");
+L1002 | 
+L1003 |   mainPermissionDenied = true;
+L1004 |   await completePanelAction("#prepare"); await panel.locator("#allowPageAccess").waitFor();
+L1005 |   let releasePermission;
+L1006 |   const permissionEntered = new Promise((resolve) => { mainPermissionGate = { entered: resolve, wait: new Promise((release) => { releasePermission = release; }) }; });
+L1007 |   await panel.locator("#allowPageAccess").click(); await permissionEntered;
+L1008 |   const scansBeforeGrant = mainScanCalls;
+L1009 |   await panel.evaluate(() => chrome.tabs.onUpdated.emit(1, { status: "loading" }));
+L1010 |   assert.equal(await panel.locator("#allowPageAccess").isVisible(), false);
+L1011 |   releasePermission();
+L1012 |   await panel.waitForFunction(() => !document.getElementById("allowPageAccess").disabled);
+L1013 |   assert.equal(mainScanCalls, scansBeforeGrant, "A grant for an obsolete recovery cannot trigger a new scan");
+L1014 |   assert.equal(await target.locator("#permission-name").inputValue(), "");
+L1015 |   await panel.locator("#allowPageAccess").dispatchEvent("click");
+L1016 |   assert.equal(permissionRequests.length, permissionsBefore + 4);
+L1017 |   console.log("PASS UI clears access recovery on navigation and ignores a late grant or stale click");
+L1018 |   mainPermissionDenied = false;
+L1019 |   await completePanelAction("#prepare");
+L1020 |   changesBusy = true;
+L1021 |   await new Promise((resolve, reject) => {
+L1022 |     const timeout = setTimeout(() => { onChangesBusy = null; reject(new Error("Busy poll was not observed")); }, 15000);
+L1023 |     onChangesBusy = () => { clearTimeout(timeout); resolve(); };
+L1024 |   });
+L1025 |   await panel.waitForFunction(() => !document.getElementById("fill").disabled);
+L1026 |   changesBusy = false; changesFault = true;
+L1027 |   await panel.waitForFunction(() => document.getElementById("message").textContent.includes("BRIDGE_EXCEPTION"));
+L1028 |   assert.match(await panel.locator("#message").textContent(), /字段描述.*TypeError.*非安全页面/);
+L1029 |   assert.equal((await panel.locator("#message").textContent()).includes("private-diagnostic-token"), false);
+L1030 |   assert.equal(await panel.locator("#fill").isDisabled(), true);
+L1031 |   assert.equal(await panel.locator("#allowPageAccess").isVisible(), false);
+L1032 |   assert.equal(await target.locator("#permission-name").inputValue(), "");
+L1033 |   changesFault = false;
+L1034 |   console.log("PASS UI keeps a busy poll retryable and displays sanitized read-only diagnostics when polling fails");
+L1035 | 
+L1036 |   // Actual DOM interactions for stable experience slots and explicit edits.
+L1037 |   // This adapter owns only fictional profile data; none is read from Chrome.
+L1038 |   const bindingProfile = { internships: [
+L1039 |     { companyZh: "示例甲公司", roleZh: "财务实习生" },
+L1040 |     { companyZh: "示例乙公司", roleZh: "审计实习生" }
+L1041 |   ] };
+L1042 |   await writeStorage("local", { "applicationTracker.profile": bindingProfile, "applicationTracker.aiSettings": { enabled: false }, "applicationTracker.assistant.memories.v2": [] });
+L1043 |   await target.setContent(`<!doctype html><title>示例实习申请</title><form><section><h2>实习经历</h2>${[1, 2, 3].map((number) => `<fieldset id="intern-block-${number}"><legend>实习经历 ${number}</legend><label>实习单位<input id="intern-${number}-company"></label><label>职务<input id="intern-${number}-role"></label></fieldset>`).join("")}</section></form>`);
+L1044 |   await completePanelAction("#prepare"); await expandQuestions();
+L1045 |   const bindingChoice = (number) => panel.getByRole("combobox", { name: `实习 ${number}对应的资料`, exact: true });
+L1046 |   const plannedSiteField = (id) => {
+L1047 |     const item = storage.session[sessionKey].plan.find((entry) => entry.identity?.id === id);
+L1048 |     assert.ok(item, `Missing planned control ${id}`);
+L1049 |     return item;
+L1050 |   };
+L1051 |   const previewForSite = (id) => panel.locator(`[data-id="${plannedSiteField(id).fieldId}"]`);
+L1052 |   assert.equal(await bindingChoice(1).inputValue(), "experience.internship.0");
+L1053 |   assert.equal(await bindingChoice(2).inputValue(), "experience.internship.1");
+L1054 |   assert.equal(await bindingChoice(3).inputValue(), "experience.unknown");
+L1055 |   await bindingChoice(1).selectOption("experience.unknown");
+L1056 |   await panel.waitForFunction((fieldId) => document.querySelector(`[data-id="${fieldId}"] [data-answer]`)?.value === "", plannedSiteField("intern-1-company").fieldId);
+L1057 |   assert.equal(await bindingChoice(2).inputValue(), "experience.internship.1");
+L1058 |   assert.equal(await bindingChoice(3).inputValue(), "experience.unknown");
+L1059 |   assert.equal(await previewForSite("intern-2-company").locator("[data-answer]").inputValue(), "示例乙公司");
+L1060 |   assert.equal(await previewForSite("intern-3-company").locator("[data-answer]").inputValue(), "");
+L1061 |   assert.deepEqual(await target.locator("input").evaluateAll((nodes) => nodes.map((node) => node.value)), ["", "", "", "", "", ""]);
+L1062 |   console.log("PASS UI deferring the first of three internship blocks preserves later slots and leaves the surplus block unresolved");
+L1063 | 
+L1064 |   const editedRole = "人工核对的审计岗位";
+L1065 |   await previewForSite("intern-2-role").locator("[data-answer]").fill(editedRole);
+L1066 |   await panel.waitForFunction((fieldId) => document.querySelector(`[data-id="${fieldId}"]`)?.classList.contains("needs-review"), plannedSiteField("intern-2-role").fieldId);
+L1067 |   await bindingChoice(1).selectOption("experience.internship.1");
+L1068 |   await panel.waitForFunction((fieldId) => document.querySelector(`[data-id="${fieldId}"] [data-answer]`)?.value === "示例乙公司", plannedSiteField("intern-1-company").fieldId);
+L1069 |   assert.equal(await previewForSite("intern-2-role").locator("[data-answer]").inputValue(), editedRole);
+L1070 |   assert.equal(await bindingChoice(2).inputValue(), "experience.internship.1");
+L1071 |   const duplicateWarnings = panel.locator(".binding-note").filter({ hasText: "重复对应，请核对" });
+L1072 |   assert.equal(await duplicateWarnings.count(), 2);
+L1073 |   assert.equal(await duplicateWarnings.first().isVisible(), true);
+L1074 |   for (const width of [320, 420]) {
+L1075 |     await panel.setViewportSize({ width, height: 1000 });
+L1076 |     assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+L1077 |     assert.ok((await bindingChoice(1).boundingBox()).width >= 120, "a duplicate warning must leave enough room to choose the experience");
+L1078 |   }
+L1079 |   await bindingChoice(2).selectOption("experience.internship.0");
+L1080 |   await panel.waitForFunction(() => document.getElementById("message").textContent.includes("已有你手改的答案"));
+L1081 |   assert.equal(await bindingChoice(2).inputValue(), "experience.internship.1");
+L1082 |   assert.equal(await previewForSite("intern-2-role").locator("[data-answer]").inputValue(), editedRole);
+L1083 |   assert.equal(plannedSiteField("intern-2-role").entityId, "experience.internship.1");
+L1084 |   assert.deepEqual(await target.locator("input").evaluateAll((nodes) => nodes.map((node) => node.value)), ["", "", "", "", "", ""]);
+L1085 |   console.log("PASS UI keeps edited internship answers with their employer, warns on duplicate choices and rejects silent subject changes");
+L1086 | 
+L1087 |   const originalBlock = structuredClone(plannedSiteField("intern-2-company"));
+L1088 |   const originalDocument = storage.session[sessionKey].snapshot.frames[0].documentId;
+L1089 |   await target.locator("#intern-2-company").fill("网页上的另一家公司");
+L1090 |   await target.locator("#intern-block-2 legend").evaluate((node) => { node.textContent = "更新后的实习经历"; });
+L1091 |   await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+L1092 |   await panel.waitForFunction(() => [...document.querySelectorAll(".binding-note")].some((node) => node.textContent === "请重新确认"));
+L1093 |   const refreshedBlock = plannedSiteField("intern-2-company");
+L1094 |   assert.equal(storage.session[sessionKey].snapshot.frames[0].documentId, originalDocument);
+L1095 |   assert.equal(refreshedBlock.groupId, originalBlock.groupId, "The group sequence is deliberately reused in the same document");
+L1096 |   assert.equal(refreshedBlock.fieldId, originalBlock.fieldId, "The same DOM control remains in place");
+L1097 |   assert.equal(await bindingChoice(2).inputValue(), "experience.unknown");
+L1098 |   assert.equal(await previewForSite("intern-2-role").locator("[data-answer]").inputValue(), "");
+L1099 |   assert.equal(plannedSiteField("intern-2-role").edited, undefined);
+L1100 |   assert.equal(await panel.locator(".binding-note").filter({ hasText: "请重新确认" }).first().isVisible(), true);
+L1101 |   assert.equal(await target.locator("#intern-2-company").inputValue(), "网页上的另一家公司");
+L1102 |   assert.equal(await target.locator("#intern-2-role").inputValue(), "");
+L1103 |   assert.deepEqual(storage.local["applicationTracker.profile"], bindingProfile);
+L1104 |   console.log("PASS UI rejects an old binding and draft after company and heading identity change despite a reused document, control and group number");
+L1105 | 
+L1106 |   const nameProfile = { fullNameZh: "示例中文姓名", fullName: "Example Applicant" };
+L1107 |   await writeStorage("local", { "applicationTracker.profile": nameProfile, "applicationTracker.aiSettings": { enabled: false }, "applicationTracker.assistant.memories.v2": [] });
+L1108 |   await target.setContent('<!doctype html><title>中文申请信息</title><h1>申请人信息</h1><label>英文姓名<input id="english-name"></label>');
+L1109 |   if (await panel.locator("#language").inputValue() !== "zh") await panel.locator("#language").selectOption("zh");
+L1110 |   await completePanelAction("#prepare"); await expandQuestions();
+L1111 |   assert.equal(await panel.getByRole("textbox", { name: "英文姓名的答案", exact: true }).inputValue(), nameProfile.fullName);
+L1112 |   assert.equal(await target.locator("#english-name").inputValue(), "");
+L1113 |   await completePanelAction("#fill");
+L1114 |   assert.equal(await target.locator("#english-name").inputValue(), nameProfile.fullName);
+L1115 |   await panel.locator("#saveResults").click();
+L1116 |   assert.match(await panel.locator("#learnList").textContent(), /English/);
+L1117 |   await panel.locator("#saveLearned").click();
+L1118 |   await panel.waitForFunction(() => document.getElementById("learnPreview").hidden && !document.getElementById("prepare").disabled);
+L1119 |   const englishNameMemory = storage.local["applicationTracker.assistant.memories.v2"].find((item) => item.question === "英文姓名");
+L1120 |   assert.ok(englishNameMemory);
+L1121 |   assert.equal(englishNameMemory.answer, nameProfile.fullName);
+L1122 |   assert.equal(englishNameMemory.language, "en");
+L1123 |   assert.deepEqual(storage.local["applicationTracker.profile"], nameProfile);
+L1124 |   console.log("PASS UI saves the English-name answer with English memory metadata after filling it on a Chinese page");
+L1125 |   assert.deepEqual(errors, []);
+L1126 |   console.log("UI integration cases passed: 53 (Chrome API adapter and local AI stub; not live-model validation)");
+L1127 | } finally { await browser.close(); await new Promise((r) => server.close(r)); }
+
+========================================================================
+FILE: application-tracker-extension/scripts/vision-browser-tests.mjs
+SHA256: 148892a5f2ce7191344951036a6d3937b81f8155d443966395704130431f3433
+L0001 | import assert from "node:assert/strict";
+L0002 | import { createServer } from "node:http";
+L0003 | import { readFile } from "node:fs/promises";
+L0004 | import { createRequire } from "node:module";
+L0005 | import { homedir } from "node:os";
+L0006 | import path from "node:path";
+L0007 | import { pageBridge } from "../src/assistant/pageBridge.js";
+L0008 | 
+L0009 | // Only isolated synthetic pages are captured. Images remain in memory and no
+L0010 | // external AI service or existing user browser profile is used by this suite.
+L0011 | const require = createRequire(import.meta.url);
+L0012 | let playwright;
+L0013 | try { playwright = require("playwright"); } catch { playwright = require(path.join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")); }
+L0014 | const root = path.resolve(import.meta.dirname, "..");
+L0015 | const server = createServer(async (req, res) => {
+L0016 |   const pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+L0017 |   if (pathname === "/fixture") { res.setHeader("Content-Type", "text/html; charset=utf-8"); res.end('<!doctype html><html><head><title>Visual application fixture</title></head><body></body></html>'); return; }
+L0018 |   const file = path.resolve(root, "." + pathname);
+L0019 |   if (!file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
+L0020 |   try { res.setHeader("Content-Type", file.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8"); res.end(await readFile(file)); } catch { res.writeHead(404).end(); }
+L0021 | });
+L0022 | await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+L0023 | const origin = `http://127.0.0.1:${server.address().port}`;
+L0024 | const browser = await playwright.chromium.launch({ headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : process.platform === "win32" ? { executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" } : {}) });
+L0025 | const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1 });
+L0026 | const errors = [];
+L0027 | page.on("pageerror", (error) => errors.push(error.message));
+L0028 | let passed = 0;
+L0029 | const gray = [232, 236, 233, 255];
+L0030 | async function fixture() {
+L0031 |   await page.goto(origin + "/fixture");
+L0032 |   await page.evaluate(() => {
+L0033 |     document.body.innerHTML = `<style>
+L0034 |       body { margin:0; background:#fff; min-height:1600px; font-family:sans-serif }
+L0035 |       h2 { position:absolute; left:40px; top:12px }
+L0036 |       .form-item { position:absolute; width:300px; height:70px }
+L0037 |       label { display:block; height:25px }
+L0038 |       input, textarea { box-sizing:border-box; appearance:none; border:0; width:240px; height:40px; background:#e00000; color:#fff }
+L0039 |       #ordinary-box { left:40px; top:80px } #secret-box { left:40px; top:180px }
+L0040 |       #filled-box { left:40px; top:280px } #hidden-box { display:none }
+L0041 |       #shadow { position:absolute; left:40px; top:380px }
+L0042 |       #frame { position:absolute; left:400px; top:100px; width:250px; height:180px; border:0 }
+L0043 |       #offscreen-box { left:40px; top:1300px } #covered-box { left:700px; top:100px }
+L0044 |       #cover { position:absolute; left:690px; top:80px; width:290px; height:120px; background:#fafafa; z-index:2 }
+L0045 |       #readonly-answer { position:absolute; left:400px; top:350px; width:240px; height:40px; background:#e00000 }
+L0046 |     </style><h2>申请信息</h2>
+L0047 |     <div id="ordinary-box" class="form-item"><label for="ordinary">学校名称</label><input id="ordinary"></div>
+L0048 |     <div id="secret-box" class="form-item"><label for="secret">密码</label><input id="secret" type="password" value="SYNTHETIC_PASSWORD_ONLY"></div>
+L0049 |     <div id="filled-box" class="form-item"><label for="filled">邮箱</label><input id="filled" value="synthetic@example.test"></div>
+L0050 |     <div id="hidden-box" class="form-item"><input id="hidden"></div>
+L0051 |     <div id="offscreen-box" class="form-item"><label for="offscreen">其他说明</label><input id="offscreen"></div>
+L0052 |     <div id="covered-box" class="form-item"><label for="covered">被挡住的字段</label><input id="covered"></div><div id="cover"></div>
+L0053 |     <div id="shadow"></div>
+L0054 |     <iframe id="frame" srcdoc="<style>body { margin:0; background:#e00000 }</style>PRIVATE_FRAME_TEST_ONLY"></iframe>
+L0055 |     <div id="readonly-answer" data-answer>PRIVATE_READONLY_TEST_ONLY</div>`;
+L0056 |     document.getElementById("shadow").attachShadow({ mode: "open" }).innerHTML = '<style>.form-item { width:300px; height:70px }input { display:block; width:240px; height:40px; border:0; background:#e00000 }</style><div class="form-item"><label>私人字段<input value="PRIVATE_SHADOW_TEST_ONLY"></label></div>';
+L0057 |   });
+L0058 |   await page.locator("#frame").waitFor();
+L0059 |   await page.waitForFunction(() => document.getElementById("frame").contentDocument?.readyState === "complete");
+L0060 |   return page.evaluate(pageBridge, { action: "scan" });
+L0061 | }
+L0062 | const layoutFor = (scan, extra = {}) => page.evaluate(pageBridge, { action: "visual-layout", token: scan.token, scanId: scan.scanId, url: scan.url, ...extra });
+L0063 | const marked = (layout) => layout.fields.map((field, index) => ({ fieldId: `doc:${field.localFieldId}`, marker: `V${index + 1}`, rect: field.rect }));
+L0064 | const imageSamples = (imageUrl, coordinates) => page.evaluate(async ({ imageUrl, coordinates }) => {
+L0065 |   const bitmap = await createImageBitmap(await (await fetch(imageUrl)).blob());
+L0066 |   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+L0067 |   const ctx = canvas.getContext("2d"); ctx.drawImage(bitmap, 0, 0);
+L0068 |   const samples = coordinates.map(([x, y]) => [...ctx.getImageData(Math.floor(x), Math.floor(y), 1, 1).data]);
+L0069 |   const result = { width: bitmap.width, height: bitmap.height, samples };
+L0070 |   bitmap.close(); canvas.width = 1; canvas.height = 1;
+L0071 |   return result;
+L0072 | }, { imageUrl, coordinates });
+L0073 | const render = (rawImageUrl, layout) => page.evaluate(async ({ rawImageUrl, layout, fields }) => (await import("/src/assistant/visualCapture.js")).renderVisualCapture(rawImageUrl, layout, fields), { rawImageUrl, layout, fields: marked(layout) });
+L0074 | async function check(name, run) { await run(); passed++; console.log(`PASS ${name}`); }
+L0075 | 
+L0076 | try {
+L0077 |   await check("visual geometry contains no field text or values and excludes filled, offscreen, covered and iframe fields", async () => {
+L0078 |     const scan = await fixture();
+L0079 |     const layout = await layoutFor(scan);
+L0080 |     const ids = new Set(layout.fields.map((field) => field.localFieldId));
+L0081 |     assert.equal(ids.has(scan.fields.find((field) => field.identity.id === "ordinary").fieldId), true);
+L0082 |     for (const id of ["secret", "filled", "offscreen", "covered"]) assert.equal(ids.has(scan.fields.find((field) => field.identity.id === id).fieldId), false, id);
+L0083 |     assert.equal(layout.fields.length, 1);
+L0084 |     assert.ok(layout.redactions.length >= 7);
+L0085 |     assert.doesNotMatch(JSON.stringify(layout), /SYNTHETIC|PRIVATE|synthetic@|学校|密码|iframe|input/);
+L0086 |   });
+L0087 |   await check("real Chrome pixels redact inputs, filled containers, iframe, open shadow controls and answer blocks before marking", async () => {
+L0088 |     const scan = await fixture();
+L0089 |     const layout = await layoutFor(scan);
+L0090 |     const raw = `data:image/png;base64,${(await page.screenshot({ type: "png" })).toString("base64")}`;
+L0091 |     const points = [[200, 135], [200, 235], [200, 335], [600, 240], [200, 415], [600, 370]];
+L0092 |     const original = await imageSamples(raw, points);
+L0093 |     assert.ok(original.samples.every((pixel) => JSON.stringify(pixel) !== JSON.stringify(gray)));
+L0094 |     const result = await render(raw, layout);
+L0095 |     assert.equal(result.scale, 1);
+L0096 |     const processed = await imageSamples(result.imageUrl, points);
+L0097 |     assert.ok(processed.samples.every((pixel) => JSON.stringify(pixel) === JSON.stringify(gray)), JSON.stringify(processed.samples));
+L0098 |     assert.notEqual(result.imageUrl, raw);
+L0099 |     const marker = await imageSamples(result.imageUrl, [[41, 107], [900, 500]]);
+L0100 |     assert.deepEqual(marker.samples, [[22, 93, 216, 255], [255, 255, 255, 255]]);
+L0101 |     assert.equal(await page.locator("#secret").inputValue(), "SYNTHETIC_PASSWORD_ONLY");
+L0102 |     assert.equal(await page.locator("#ordinary").inputValue(), "");
+L0103 |   });
+L0104 |   await check("large real screenshots scale to 1600 pixels while retaining redaction", async () => {
+L0105 |     await page.setViewportSize({ width: 2560, height: 1440 });
+L0106 |     const scan = await fixture();
+L0107 |     const layout = await layoutFor(scan);
+L0108 |     const raw = `data:image/png;base64,${(await page.screenshot({ type: "png" })).toString("base64")}`;
+L0109 |     const result = await render(raw, layout);
+L0110 |     assert.equal(result.scale, 0.625);
+L0111 |     const processed = await imageSamples(result.imageUrl, [[600 * result.scale, 240 * result.scale]]);
+L0112 |     assert.equal(processed.width, 1600); assert.equal(processed.height, 900);
+L0113 |     assert.deepEqual(processed.samples[0], gray);
+L0114 |     await page.setViewportSize({ width: 1000, height: 700 });
+L0115 |   });
+L0116 |   await check("transient geometry changes stay invalid after the original position returns", async () => {
+L0117 |     const scan = await fixture();
+L0118 |     const watchId = crypto.randomUUID();
+L0119 |     await layoutFor(scan, { startWatch: watchId });
+L0120 |     await page.locator("#ordinary").evaluate((el) => { el.style.transform = "translateX(10px)"; el.style.transform = ""; });
+L0121 |     assert.equal((await layoutFor(scan, { watchId })).changed, true);
+L0122 |     assert.deepEqual(await layoutFor(scan, { releaseWatch: watchId }), { released: true });
+L0123 |     const second = crypto.randomUUID();
+L0124 |     assert.equal((await layoutFor(scan, { startWatch: second })).changed, false);
+L0125 |     await layoutFor(scan, { releaseWatch: second });
+L0126 |   });
+L0127 |   await check("transient aria label changes invalidate screenshots even without geometry changes", async () => {
+L0128 |     const scan = await fixture();
+L0129 |     const watchId = crypto.randomUUID();
+L0130 |     await layoutFor(scan, { startWatch: watchId });
+L0131 |     await page.locator("#ordinary").evaluate((el) => { el.setAttribute("aria-label", "父亲学校"); el.removeAttribute("aria-label"); });
+L0132 |     assert.equal((await layoutFor(scan, { watchId })).changed, true);
+L0133 |     await layoutFor(scan, { releaseWatch: watchId });
+L0134 |   });
+L0135 |   await check("scrolling away and back invalidates a capture even with matching final coordinates", async () => {
+L0136 |     const scan = await fixture();
+L0137 |     const watchId = crypto.randomUUID();
+L0138 |     await layoutFor(scan, { startWatch: watchId });
+L0139 |     await page.evaluate(async () => { scrollTo(0, 200); await new Promise(requestAnimationFrame); scrollTo(0, 0); await new Promise(requestAnimationFrame); });
+L0140 |     assert.equal((await layoutFor(scan, { watchId })).changed, true);
+L0141 |     await layoutFor(scan, { releaseWatch: watchId });
+L0142 |   });
+L0143 |   await check("a fresh scan releases the previous capture watch and cannot reuse its old snapshot", async () => {
+L0144 |     const scan = await fixture();
+L0145 |     const watchId = crypto.randomUUID();
+L0146 |     await layoutFor(scan, { startWatch: watchId });
+L0147 |     const fresh = await page.evaluate(pageBridge, { action: "scan" });
+L0148 |     await assert.rejects(layoutFor(scan, { watchId }), /页面已变化/);
+L0149 |     const next = crypto.randomUUID();
+L0150 |     assert.equal((await layoutFor(fresh, { startWatch: next })).changed, false);
+L0151 |     await layoutFor(fresh, { releaseWatch: next });
+L0152 |   });
+L0153 |   assert.deepEqual(errors, []);
+L0154 |   console.log(`Vision browser cases passed: ${passed}`);
+L0155 | } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
+
+========================================================================
+FILE: application-tracker-extension/test/fixtures/components/README.md
+SHA256: 7032ca9a388671fb2bbcfaffeccc9070c41db9d397b1832382a50d68c55aacea
+L0001 | # 离线组件验收页
+L0002 | 
+L0003 | 这些页面直接运行本地依赖的真实 Ant Design 3、Ant Design 5 和 Element UI 2 组件。所有示例选项和数据都是虚构的，测试服务器只允许本地请求。
+L0004 | 
+L0005 | 安装开发依赖后执行 `npm.cmd run test:components`。组件测试也包含在 `test:browser` 中。使用 `BROWSER_EXECUTABLE` 可以指定 Chromium 浏览器路径。
+L0006 | 
+L0007 | 每个真实组件页面包含普通下拉、搜索下拉、三级级联、日期、月份、日期范围、单选、多选。测试同时核对页面读数和框架持有的值，避免只改 DOM 的假成功。My97 页面仅模拟输入接口及 `dateFmt`，不宣称覆盖 My97 弹出日历。
+L0008 | 
+L0009 | 依赖由 `package-lock.json` 固定，页面只读取 `/node_modules/` 下的 UMD 脚本与样式，不使用 CDN。
+
+========================================================================
+FILE: application-tracker-extension/test/fixtures/components/antd-fixture.js
+SHA256: a5d958fed9b8f9f042b5d856052dc2159891965f292a2b5cb40c3cbbeb3ad041
+L0001 | (function () {
+L0002 |   const h = React.createElement;
+L0003 |   const { Select, Cascader, DatePicker, Radio, Checkbox, Form } = antd;
+L0004 |   const isV3 = window.fixtureLibrary === "antd3";
+L0005 |   const locationOptions = [{ value: "广东省", label: "广东省", children: [
+L0006 |     { value: "深圳市", label: "深圳市", children: [{ value: "南山区", label: "南山区" }, { value: "福田区", label: "福田区" }] },
+L0007 |     { value: "广州市", label: "广州市", children: [{ value: "天河区", label: "天河区" }] }
+L0008 |   ] }];
+L0009 |   function App() {
+L0010 |     const [values, setValues] = React.useState({ degree: undefined, school: undefined, location: [], date: null, month: null, range: [], gender: undefined, languages: [] });
+L0011 |     const update = (key) => (value) => setValues((old) => ({ ...old, [key]: value }));

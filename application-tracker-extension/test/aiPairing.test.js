@@ -210,7 +210,11 @@ test("splitName handles single and compound Chinese surnames and multi-part Engl
 
 test("name transforms work only on the corresponding name-part questions", () => {
   for (const [label, transform, answer] of [["姓", "surname", "林"], ["名", "given_name", "示例"], ["surname", "surname", "林"], ["first name", "given_name", "示例"]]) {
-    const [item] = planFor([field(label)]);
+    const [local] = planFor([field(label)]);
+    // Name parts are now split locally and still require review.
+    assert.equal(local.answer, answer); assert.equal(local.status, "review"); assert.equal(local.selected, false);
+    // The AI transform path stays valid for an unanswered name-part question.
+    const item = { ...local, answer: "", factIds: [], source: "", ruleConfidence: "none", needsSemanticReview: true };
     assert.equal(accept([pair(item, "identity.full_name.zh", { transform })], [item]).accepted[0].answer, answer);
   }
   for (const [label, transform] of [["名", "surname"], ["姓", "given_name"], ["别的题", "surname"], ["last name", "given_name"], ["姓名", "surname"], ["first name (national id)", "given_name"]]) {
@@ -346,7 +350,10 @@ test("pairing preserves an existing sensitive designation even when its fact int
 
 test("unknown repeated experience subjects cannot be supplied by a global alias memory", () => {
   const source = factsFromProfile({ internships: [{ companyZh: "公司甲" }, { companyZh: "公司乙" }] }, "zh");
-  const items = planFor([field("公司", { fieldId: "company1", groupId: "internship1", section: "实习经历" }), field("公司", { fieldId: "company2", groupId: "internship2", section: "实习经历" })], source);
+  // Without an experience heading, page order is no evidence of which internship
+  // these blocks are, so they stay unknown (see the auto-binding tests).
+  const items = planFor([field("公司", { fieldId: "company1", groupId: "internship1", section: "附加信息" }), field("公司", { fieldId: "company2", groupId: "internship2", section: "附加信息" })], source);
+  assert.ok(items.every((item) => item.entityId === "experience.unknown" && !item.answer));
   const remembered = memory({ question: "公司名称", entityId: "experience.unknown", answer: "公司甲" });
   const result = accept(items.map((item) => pair(item, null, { source: "memory", memoryId: "m1" })), items, source, [remembered]);
   assert.equal(result.accepted.length, 0); assert.equal(result.errors.length, 2);
@@ -387,4 +394,28 @@ test("rephrased open prose can reuse a confirmed memory but requires a fresh sel
     const rejected = acceptPairs(raw, [item], facts, [{ ...remembered, ...change }], { url, language: "zh", batchIds: new Set([item.fieldId]) });
     assert.equal(rejected.accepted.length, 0);
   }
+});
+
+test("AI memory pairing cannot bypass name-language or salary qualification guards", () => {
+  for (const [question, label] of [["英文姓名", "中文姓名"], ["姓名（英文）", "姓名"], ["期望月薪", "期望年薪"], ["期望薪资", "期望年薪"],
+    ["期望年薪（税前）", "期望年薪（税后）"], ["期望年薪（人民币）", "期望年薪（港币）"], ["期望年薪（万元）", "期望年薪（元）"]]) {
+    const [item] = planFor([field(label)], []);
+    const remembered = memory({ question, answer: "20000" });
+    const result = accept([pair(item, null, { source: "memory", memoryId: remembered.id })], [item], [], [remembered]);
+    assert.equal(result.accepted.length, 0, `${question} must not answer ${label}`);
+  }
+  const [same] = planFor([field("期望年薪（税前，人民币元）")], []);
+  const remembered = memory({ question: same.label, answer: "20000" });
+  assert.equal(accept([pair(same, null, { source: "memory", memoryId: remembered.id })], [same], [], [remembered]).accepted[0].answer, "20000");
+});
+
+test("AI fact pairing cannot supply unqualified salary units or the wrong requested name language", () => {
+  const source = factsFromProfile({ fullNameZh: "林示例", commonAnswers: { expectedSalary: { zh: "20000" } } }, "zh");
+  for (const [label, factId] of [["期望年薪", "common_answer.expectedSalary.zh"], ["期望薪资（税前年薪，万元）", "common_answer.expectedSalary.zh"], ["英文姓名", "identity.full_name.zh"]]) {
+    const [item] = planFor([field(label)], source);
+    assert.equal(accept([pair(item, factId)], [item], source).accepted.length, 0);
+  }
+  const qualified = factsFromProfile({ commonAnswers: { expectedSalary: { zh: "240000元/年" } } }, "zh");
+  const [base] = planFor([field("期望年薪")], []);
+  assert.equal(accept([pair(base, "common_answer.expectedSalary.zh")], [base], qualified).accepted[0].answer, "240000元/年");
 });

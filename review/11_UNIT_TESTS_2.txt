@@ -1,0 +1,1588 @@
+
+========================================================================
+FILE: application-tracker-extension/test/assistant.test.js (continued)
+SHA256: dcbd8a072160f971a8fea5f0e55e34077747683e7f2b673e995b8a245d881688
+L0204 |   assert.notEqual(versionOf([{ id: "m", answer: "A" }]), versionOf([{ id: "m", answer: "B" }]));
+L0205 | });
+
+========================================================================
+FILE: application-tracker-extension/test/backup.test.js
+SHA256: 7f42e1017009f0eb08bb7aec3de279e3a9d3dc20a11b369dcf0e12ec18bcfecd
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { createBackup, validateBackup, prepareRestore } from "../src/backup.js";
+L0004 | import { createRecord } from "../src/model.js";
+L0005 | 
+L0006 | const now = "2026-09-20T12:00:00Z";
+L0007 | const record = (id, notes = "") => ({ ...createRecord({ company: "示例公司", role: "分析师", source: "company_portal", portalLink: `https://example.com/apply?id=${id}`, appliedDate: "2026-09-20", status: "applied", notes }, now), id });
+L0008 | const memory = (id, answer = "示例答案") => ({ id, question: "其他技能", answer, language: "zh", entityId: "self", scope: "https://example.com/apply?id=1", scopeVersion: 2, confirmed: true, origin: "user_confirmed", updatedAt: now, history: [] });
+L0009 | const state = (overrides = {}) => ({ records: [], profile: {}, memories: [], legacyMemories: [], legacyMemoryBackup: [], ...overrides });
+L0010 | 
+L0011 | test("full backup round-trips records, profile, scopes and both legacy stores without credentials", () => {
+L0012 |   const original = state({ records: [record("one")], profile: { fullNameZh: "测试用户", internships: [{ companyZh: "示例公司" }], apiKey: "SECRET" }, memories: [memory("m1")], legacyMemories: [memory("old")], legacyMemoryBackup: [memory("original")], apiKey: "SECRET", settings: { apiKey: "SECRET" } });
+L0013 |   const backup = createBackup(original, now);
+L0014 |   assert.equal(JSON.stringify(backup).includes("SECRET"), false);
+L0015 |   const checked = validateBackup(JSON.parse(JSON.stringify(backup)));
+L0016 |   assert.deepEqual(checked.data.records, original.records);
+L0017 |   assert.equal(checked.data.profile.fullNameZh, "测试用户");
+L0018 |   assert.equal(checked.data.memories[0].scope, "https://example.com/apply?id=1");
+L0019 |   assert.equal(checked.data.memories[0].scopeVersion, 2);
+L0020 |   assert.equal(checked.data.legacyMemoryBackup[0].id, "original");
+L0021 | });
+L0022 | 
+L0023 | test("validation rejects unexpected settings, incompatible versions and broken records before restore", () => {
+L0024 |   const good = createBackup(state({ records: [record("one")] }), now);
+L0025 |   assert.throws(() => validateBackup({ ...good, settings: { apiKey: "SECRET" } }), /未知字段/);
+L0026 |   assert.throws(() => validateBackup({ ...good, schemaVersion: 999 }), /版本/);
+L0027 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, profile: { apiKey: "SECRET" } } }), /未知字段/);
+L0028 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, records: [{ ...good.data.records[0], appliedDate: "2026-02-30" }] } }), /日期/);
+L0029 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, records: [...good.data.records, ...good.data.records] } }), /重复 ID/);
+L0030 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, records: [{ ...good.data.records[0], portalLink: "javascript:alert(1)" }] } }), /http/);
+L0031 | });
+L0032 | 
+L0033 | test("malformed or incomplete confirmed memories cannot be imported", () => {
+L0034 |   const good = createBackup(state(), now);
+L0035 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, memories: [{ ...memory("m"), entityId: "" }] } }), /主体/);
+L0036 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, memories: [{ ...memory("m"), language: "other" }] } }), /语言/);
+L0037 |   assert.throws(() => validateBackup({ ...good, data: { ...good.data, profile: { internships: "unexpected" } } }), /实习经历/);
+L0038 | });
+L0039 | 
+L0040 | test("merge keeps current IDs and profile and leaves imported memories unconfirmed when profiles differ", () => {
+L0041 |   const current = state({ records: [record("one", "最新备注")], profile: { fullNameZh: "当前资料" }, memories: [memory("m1", "最新答案")] });
+L0042 |   const incoming = createBackup(state({ records: [record("one", "旧备注"), record("two")], profile: { fullNameZh: "备份资料" }, memories: [memory("m1", "旧答案"), memory("m2")] }), now);
+L0043 |   const restored = prepareRestore(current, incoming, "merge");
+L0044 |   assert.equal(restored.data.records.length, 2);
+L0045 |   assert.equal(restored.data.records[0].notes, "最新备注");
+L0046 |   assert.equal(restored.data.profile.fullNameZh, "当前资料");
+L0047 |   assert.equal(restored.data.memories[0].answer, "最新答案");
+L0048 |   assert.equal(restored.data.memories[1].confirmed, false);
+L0049 |   assert.equal(restored.summary.conflictCount, 2);
+L0050 |   assert.equal(restored.summary.profileConflict, true);
+L0051 | });
+L0052 | 
+L0053 | test("replace restores all data while a version-2 partial backup preserves current records", () => {
+L0054 |   const current = state({ records: [record("current")], profile: { fullNameZh: "当前资料" }, legacyMemoryBackup: [memory("historical")] });
+L0055 |   const incoming = createBackup(state({ records: [record("backup")], profile: { fullNameZh: "备份资料" }, memories: [memory("m1")] }), now);
+L0056 |   const full = prepareRestore(current, incoming, "replace");
+L0057 |   assert.deepEqual(full.data, incoming.data);
+L0058 |   const old = { schemaVersion: 2, exportedAt: now, profile: { fullNameZh: "旧版资料" }, memories: [memory("old")], legacyMemories: [] };
+L0059 |   const partial = prepareRestore(current, old, "replace");
+L0060 |   assert.equal(partial.summary.partial, true);
+L0061 |   assert.equal(partial.data.records[0].id, "current");
+L0062 |   assert.equal(partial.data.profile.fullNameZh, "旧版资料");
+L0063 |   assert.equal(partial.data.legacyMemoryBackup[0].id, "historical");
+L0064 | });
+L0065 | 
+L0066 | test("text referral references round-trip and do not block restore previews", () => {
+L0067 |   const current = state({ records: [{ ...record("referral"), portalLink: "微信内推", source: "referral" }] });
+L0068 |   const backup = createBackup(current, now);
+L0069 |   assert.equal(validateBackup(backup).data.records[0].portalLink, "微信内推");
+L0070 |   const incoming = createBackup(state({ records: [record("new")] }), now);
+L0071 |   assert.equal(prepareRestore(current, incoming, "merge").data.records.length, 2);
+L0072 |   assert.equal(prepareRestore(current, incoming, "replace").data.records[0].id, "new");
+L0073 | });
+
+========================================================================
+FILE: application-tracker-extension/test/bindingState.test.js
+SHA256: 32109bfc5fe09fba83e8af9ad0d10f16c3e17fcf02024be916e6151193c04a17
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { pageFacts, preparePlan } from "../src/assistant/planner.js";
+L0004 | import { reconcilePlan } from "../src/assistant/reconcile.js";
+L0005 | import { freezeEditedBindings, changeBinding, mergeBindingPlan, duplicateBindingKeys, refreshBindings } from "../src/assistant/bindingState.js";
+L0006 | 
+L0007 | const facts = pageFacts({ internships: [{ companyZh: "示例甲", roleZh: "财务" }, { companyZh: "示例乙", roleZh: "咨询" }] }, "zh");
+L0008 | const field = (groupId, label, fieldId, extra = {}) => ({ fieldId, documentId: "doc", groupId, label, section: "实习经历", group: "",
+L0009 |   kind: "text", type: "text", supported: true, value: "", options: [], constraints: {}, ...extra });
+L0010 | const snapshot = () => ({ url: "https://example.com/apply", fields: [field("a", "实习单位", "a-company"), field("a", "职务", "a-role"),
+L0011 |   field("b", "实习单位", "b-company"), field("b", "职务", "b-role")] });
+L0012 | const prepare = (page, bindings = {}) => preparePlan(page, facts, [], "zh", bindings);
+L0013 | 
+L0014 | test("reassigning another block keeps edited answers and their employer, and reports a duplicate", () => {
+L0015 |   const page = snapshot(), old = prepare(page);
+L0016 |   Object.assign(old[3], { answer: "我核实的岗位名称", edited: true, selected: true, selectionExplicit: true });
+L0017 |   const change = changeBinding(old, {}, old[0].bindingKey, old[3].entityId);
+L0018 |   assert.equal(change.blocked, false);
+L0019 |   const next = mergeBindingPlan(old, prepare(page, change.bindings), old[0].bindingKey);
+L0020 |   assert.equal(next[3].answer, "我核实的岗位名称");
+L0021 |   assert.equal(next[3].entityId, "experience.internship.1");
+L0022 |   assert.equal(next[3].selected, true);
+L0023 |   assert.equal(next[0].entityId, "experience.internship.1");
+L0024 |   assert.deepEqual([...duplicateBindingKeys(next)].sort(), [old[0].bindingKey, old[3].bindingKey].sort());
+L0025 | });
+L0026 | 
+L0027 | test("a block with hand-written answers cannot silently change their school or employer", () => {
+L0028 |   const old = prepare(snapshot());
+L0029 |   Object.assign(old[1], { answer: "我核实的岗位名称", edited: true });
+L0030 |   const change = changeBinding(old, {}, old[1].bindingKey, "experience.internship.1");
+L0031 |   assert.equal(change.blocked, true);
+L0032 |   assert.equal(change.bindings[old[1].bindingKey], "experience.internship.0");
+L0033 |   assert.equal(old[1].answer, "我核实的岗位名称");
+L0034 |   const accepted = changeBinding(old, change.bindings, old[1].bindingKey, "experience.internship.0");
+L0035 |   assert.equal(accepted.blocked, false);
+L0036 | });
+L0037 | 
+L0038 | test("editing an unresolved block or clearing a draft freezes that choice without inventing an employer", () => {
+L0039 |   const page = snapshot();
+L0040 |   page.fields.push(field("c", "实习单位", "c-company"), field("c", "职务", "c-role"));
+L0041 |   const old = prepare(page);
+L0042 |   Object.assign(old[5], { answer: "", edited: true });
+L0043 |   const frozen = freezeEditedBindings(old);
+L0044 |   assert.equal(frozen[old[5].bindingKey], "experience.unknown");
+L0045 |   assert.equal(prepare(page, frozen)[5].answer, "");
+L0046 | });
+L0047 | 
+L0048 | test("refresh retains a binding only while the actual block identity agrees", () => {
+L0049 |   const page = snapshot(), old = prepare(page, { "a#experience": "experience.internship.1" });
+L0050 |   Object.assign(old[1], { answer: "保留的手写岗位", edited: true });
+L0051 |   const stable = refreshBindings(old, prepare(page), { "a#experience": "experience.internship.1" });
+L0052 |   assert.equal(stable.bindings[old[0].bindingKey], "experience.internship.1");
+L0053 |   assert.deepEqual(stable.reviewKeys, []);
+L0054 |   assert.equal(reconcilePlan(stable.previousPlan, prepare(page, stable.bindings))[1].answer, "保留的手写岗位");
+L0055 |   for (const change of [
+L0056 |     (next) => { next.fields[0].value = "另一家公司"; },
+L0057 |     (next) => { next.fields[0].section = next.fields[1].section = "新实习记录"; },
+L0058 |     (next) => { next.fields[0].fieldId = "replacement-company"; }
+L0059 |   ]) {
+L0060 |     const next = structuredClone(page); change(next);
+L0061 |     const checked = refreshBindings(old, prepare(next), { "a#experience": "experience.internship.1" });
+L0062 |     assert.equal(checked.bindings[old[0].bindingKey], "experience.unknown");
+L0063 |     assert.ok(checked.reviewKeys.includes(old[0].bindingKey));
+L0064 |     const refreshed = reconcilePlan(checked.previousPlan, prepare(next, checked.bindings));
+L0065 |     assert.equal(refreshed.find((item) => item.fieldId === "a-role").answer, "", "an old manual answer must not migrate into a different block");
+L0066 |   }
+L0067 | });
+L0068 | 
+L0069 | test("changed blocks cannot borrow another old binding while unchanged blocks and legacy choices survive", () => {
+L0070 |   const page = snapshot();
+L0071 |   const old = prepare(page, { a: "experience.internship.0", b: "experience.internship.1" });
+L0072 |   const next = structuredClone(page);
+L0073 |   next.fields[0].value = "另一家公司";
+L0074 |   const checked = refreshBindings(old, prepare(next), { a: "experience.internship.0", b: "experience.internship.1" });
+L0075 |   assert.equal(checked.bindings[old[0].bindingKey], "experience.unknown");
+L0076 |   assert.equal(checked.bindings[old[2].bindingKey], "experience.internship.1");
+L0077 |   assert.equal(Object.hasOwn(checked.bindings, "a"), false, "legacy group-only keys are not copied blindly");
+L0078 | });
+L0079 | 
+L0080 | test("raw visual identity and an assistant-filled company value remain attached to the same block", () => {
+L0081 |   const page = snapshot(), old = prepare(page, { "a#experience": "experience.internship.0" });
+L0082 |   const next = prepare(page);
+L0083 |   old[0] = { ...old[0], label: "实习单位", section: "截图实习经历", domLabel: "实习单位", domSection: "实习经历", visualEvidence: "截图V1" };
+L0084 |   old[0].value = next[0].value = "示例甲";
+L0085 |   const checked = refreshBindings(old, next, { "a#experience": "experience.internship.0" });
+L0086 |   assert.equal(checked.bindings[old[0].bindingKey], "experience.internship.0");
+L0087 |   assert.deepEqual(checked.reviewKeys, []);
+L0088 | });
+L0089 | 
+L0090 | test("a title change that changes a split key requires confirmation at the new key", () => {
+L0091 |   const page = snapshot(), old = prepare(page, { "a#experience": "experience.internship.0" });
+L0092 |   const next = prepare(page);
+L0093 |   for (const item of next.filter((entry) => entry.groupId === "a")) {
+L0094 |     item.bindingKey = "a#experience#new title";
+L0095 |     item.section = "另一条记录";
+L0096 |   }
+L0097 |   const checked = refreshBindings(old, next, { "a#experience": "experience.internship.0" });
+L0098 |   assert.equal(checked.bindings["a#experience#new title"], "experience.unknown");
+L0099 |   assert.equal(Object.hasOwn(checked.bindings, "a#experience"), false);
+L0100 |   assert.deepEqual(checked.reviewKeys, ["a#experience#new title"]);
+L0101 | });
+L0102 | 
+L0103 | test("legacy choices without a previous control identity require confirmation", () => {
+L0104 |   const next = prepare(snapshot());
+L0105 |   for (const key of ["a", "a#experience"]) {
+L0106 |     const checked = refreshBindings([], next, { [key]: "experience.internship.1" });
+L0107 |     assert.equal(checked.bindings["a#experience"], "experience.unknown");
+L0108 |     assert.deepEqual(checked.reviewKeys, ["a#experience"]);
+L0109 |   }
+L0110 | });
+
+========================================================================
+FILE: application-tracker-extension/test/board.test.js
+SHA256: 481984ef56f73ebe9400409ab9aa163261013450ce3e97e2ef49b1136d035699
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { BOARD_COLUMNS, groupRecordsForBoard } from "../src/board.js";
+L0004 | 
+L0005 | test("BOARD_COLUMNS keeps the intended kanban order", () => {
+L0006 |   assert.deepEqual(BOARD_COLUMNS.map((column) => column.key), [
+L0007 |     "applied",
+L0008 |     "assessment",
+L0009 |     "interview",
+L0010 |     "offer",
+L0011 |     "rejected",
+L0012 |     "on_hold"
+L0013 |   ]);
+L0014 | });
+L0015 | 
+L0016 | test("groupRecordsForBoard groups records by job progress stage", () => {
+L0017 |   const grouped = groupRecordsForBoard([
+L0018 |     { id: "1", status: "applied" },
+L0019 |     { id: "2", status: "oa" },
+L0020 |     { id: "3", status: "first_interview" },
+L0021 |     { id: "4", status: "second_interview" },
+L0022 |     { id: "5", status: "final_interview" },
+L0023 |     { id: "6", status: "offer" },
+L0024 |     { id: "7", status: "rejected" },
+L0025 |     { id: "8", status: "withdrawn" },
+L0026 |     { id: "9", status: "on_hold" }
+L0027 |   ]);
+L0028 | 
+L0029 |   assert.deepEqual(grouped.applied.map((record) => record.id), ["1"]);
+L0030 |   assert.deepEqual(grouped.assessment.map((record) => record.id), ["2"]);
+L0031 |   assert.deepEqual(grouped.interview.map((record) => record.id), ["3", "4", "5"]);
+L0032 |   assert.deepEqual(grouped.offer.map((record) => record.id), ["6"]);
+L0033 |   assert.deepEqual(grouped.rejected.map((record) => record.id), ["7", "8"]);
+L0034 |   assert.deepEqual(grouped.on_hold.map((record) => record.id), ["9"]);
+L0035 | });
+
+========================================================================
+FILE: application-tracker-extension/test/bulk.test.js
+SHA256: 2b4374491279ca478dfdaa68c3bccfce1c5adca27103e84d8f8c75b67b64058f
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import {
+L0004 |   getBulkSelectionState,
+L0005 |   getSelectedVisibleIds,
+L0006 |   toggleAllVisibleIds
+L0007 | } from "../src/bulk.js";
+L0008 | 
+L0009 | test("getSelectedVisibleIds returns selected ids that are currently visible", () => {
+L0010 |   const selectedIds = new Set(["1", "3", "hidden"]);
+L0011 |   const visibleRecords = [{ id: "1" }, { id: "2" }, { id: "3" }];
+L0012 | 
+L0013 |   assert.deepEqual(getSelectedVisibleIds(selectedIds, visibleRecords), ["1", "3"]);
+L0014 | });
+L0015 | 
+L0016 | test("getBulkSelectionState detects unchecked, checked, and indeterminate", () => {
+L0017 |   assert.deepEqual(getBulkSelectionState(new Set(), [{ id: "1" }, { id: "2" }]), {
+L0018 |     checked: false,
+L0019 |     indeterminate: false,
+L0020 |     count: 0
+L0021 |   });
+L0022 | 
+L0023 |   assert.deepEqual(getBulkSelectionState(new Set(["1"]), [{ id: "1" }, { id: "2" }]), {
+L0024 |     checked: false,
+L0025 |     indeterminate: true,
+L0026 |     count: 1
+L0027 |   });
+L0028 | 
+L0029 |   assert.deepEqual(getBulkSelectionState(new Set(["1", "2"]), [{ id: "1" }, { id: "2" }]), {
+L0030 |     checked: true,
+L0031 |     indeterminate: false,
+L0032 |     count: 2
+L0033 |   });
+L0034 | });
+L0035 | 
+L0036 | test("toggleAllVisibleIds selects or clears visible ids without touching hidden ids", () => {
+L0037 |   const visibleRecords = [{ id: "1" }, { id: "2" }];
+L0038 |   const selectedIds = new Set(["hidden"]);
+L0039 | 
+L0040 |   assert.deepEqual([...toggleAllVisibleIds(selectedIds, visibleRecords, true)].sort(), ["1", "2", "hidden"]);
+L0041 |   assert.deepEqual([...toggleAllVisibleIds(new Set(["1", "2", "hidden"]), visibleRecords, false)], ["hidden"]);
+L0042 | });
+
+========================================================================
+FILE: application-tracker-extension/test/commonAnswers.test.js
+SHA256: b4185ea429ac99dcc8e8df89e66ce3470280acfde5fd6a950adc437ccf7719b9
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { buildApplicationInfoGroups } from "../src/applicationInfo.js";
+L0004 | import { emptyProfile, normalizeProfile } from "../src/profile.js";
+L0005 | 
+L0006 | test("normalizeProfile stores common application answers in Chinese and English", () => {
+L0007 |   const profile = normalizeProfile({
+L0008 |     commonAnswers: {
+L0009 |       visaSponsorship: { zh: " 不需要 ", en: " No " },
+L0010 |       rightToWork: { zh: " 有香港工作资格 ", en: " Authorized to work in Hong Kong " },
+L0011 |       expectedSalary: { zh: " 面议 ", en: " Negotiable " },
+L0012 |       earliestStartDate: { zh: " 2026-08 ", en: " August 2026 " },
+L0013 |       currentLocation: { zh: " 香港 ", en: " Hong Kong " },
+L0014 |       relocation: { zh: " 愿意 ", en: " Yes " },
+L0015 |       languageAbility: { zh: " 普通话、英语、粤语 ", en: " Mandarin, English, Cantonese " },
+L0016 |       whyRole: { zh: " 我对岗位感兴趣。 ", en: " I am interested in this role. " },
+L0017 |       whyCompany: { zh: " 我认可公司业务。 ", en: " I am interested in the company. " },
+L0018 |       selfIntroduction: { zh: " 我是金融学生。 ", en: " I am a finance student. " }
+L0019 |     }
+L0020 |   });
+L0021 | 
+L0022 |   assert.deepEqual(profile.commonAnswers.visaSponsorship, { zh: "不需要", en: "No" });
+L0023 |   assert.deepEqual(profile.commonAnswers.languageAbility, { zh: "普通话、英语、粤语", en: "Mandarin, English, Cantonese" });
+L0024 | });
+L0025 | 
+L0026 | test("emptyProfile includes empty common application answers", () => {
+L0027 |   const profile = emptyProfile();
+L0028 | 
+L0029 |   assert.equal(profile.commonAnswers.visaSponsorship.en, "");
+L0030 |   assert.equal(profile.commonAnswers.rightToWork.zh, "");
+L0031 |   assert.equal(profile.commonAnswers.selfIntroduction.en, "");
+L0032 | });
+L0033 | 
+L0034 | test("buildApplicationInfoGroups shows common answers in both language groups", () => {
+L0035 |   const groups = buildApplicationInfoGroups({
+L0036 |     ...emptyProfile(),
+L0037 |     commonAnswers: {
+L0038 |       visaSponsorship: { zh: "不需要", en: "No" },
+L0039 |       rightToWork: { zh: "有香港工作资格", en: "Authorized to work in Hong Kong" },
+L0040 |       expectedSalary: { zh: "面议", en: "Negotiable" }
+L0041 |     }
+L0042 |   });
+L0043 | 
+L0044 |   const chineseCommon = groups[0].sections.find((section) => section.title === "常见申请问题");
+L0045 |   const englishCommon = groups[1].sections.find((section) => section.title === "Common Application Questions");
+L0046 | 
+L0047 |   assert.equal(chineseCommon.items.find((item) => item.label === "是否需要签证赞助").value, "不需要");
+L0048 |   assert.equal(englishCommon.items.find((item) => item.label === "Visa Sponsorship").value, "No");
+L0049 |   assert.equal(englishCommon.items.find((item) => item.label === "Expected Salary").value, "Negotiable");
+L0050 | });
+
+========================================================================
+FILE: application-tracker-extension/test/dateFormat.test.js
+SHA256: abef6f3e07fed7900331d2ef28824c81c8807aa7c926997b2475284bcfa4f1d7
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { readFile } from "node:fs/promises";
+L0004 | import { normalizeDateFormat, parseDateValue, formatDateValue, validateDateValue } from "../src/assistant/dateValue.js";
+L0005 | import { answerForFact } from "../src/assistant/planner.js";
+L0006 | 
+L0007 | test("date hints keep only their date tokens", () => {
+L0008 |   for (const [hint, expected] of [
+L0009 |     ["YYYY-MM", "YYYY-MM"], ["yyyy-MM-dd", "YYYY-MM-DD"], ["yyyy.MM", "YYYY.MM"], ["yyyy-mm-dd", "YYYY-MM-DD"],
+L0010 |     ["入学时间(YYYY-MM)", "YYYY-MM"], ["Start Date (YYYY-MM)", "YYYY-MM"], ["YYYY年MM月", "YYYY年MM月"],
+L0011 |     ["DD/MM/YYYY", "DD/MM/YYYY"], ["yyyy-MM-dd HH:mm", "YYYY-MM-DD"], ["My YYYY.MM field", "YYYY.MM"], ["Start Date", ""], ["请选择日期", ""]
+L0012 |   ]) assert.equal(normalizeDateFormat(hint), expected, hint);
+L0013 | });
+L0014 | 
+L0015 | test("date parsing and output retain precision across site hints", () => {
+L0016 |   assert.equal(formatDateValue("2020-09", "My yyyy.mm field"), "2020.09");
+L0017 |   assert.equal(formatDateValue("2020-09", "Start Date"), "2020-09");
+L0018 |   assert.equal(formatDateValue("15/09/2020", "Start Date (dd/mm/yyyy)"), "15/09/2020");
+L0019 |   assert.equal(parseDateValue("1900-02-29"), null);
+L0020 |   assert.deepEqual(parseDateValue("0004-02-29"), { year: 4, month: 2, day: 29 });
+L0021 | });
+L0022 | 
+L0023 | test("serialized page date helpers stay identical to the planner helpers", async () => {
+L0024 |   const source = await readFile(new URL("../src/assistant/pageBridge.js", import.meta.url), "utf8");
+L0025 |   for (const helper of [normalizeDateFormat, parseDateValue, formatDateValue]) assert.ok(source.includes(helper.toString()), helper.name);
+L0026 | });
+L0027 | 
+L0028 | test("month facts follow the site format instead of copying placeholder text", () => {
+L0029 |   const field = (dateFormat) => ({ kind: "date", type: "text", supported: true, dateFormat, dateRange: false, constraints: {}, options: [] });
+L0030 |   assert.equal(answerForFact(field("入学时间(YYYY-MM)"), "2020-09"), "2020-09");
+L0031 |   assert.equal(answerForFact(field("Start Date (YYYY-MM)"), "2020.09"), "2020-09");
+L0032 |   assert.equal(answerForFact(field("yyyy.MM"), "2020-09"), "2020.09");
+L0033 |   assert.equal(validateDateValue(field("入学时间(YYYY-MM)"), "2020-09"), "");
+L0034 | });
+
+========================================================================
+FILE: application-tracker-extension/test/dateUtils.test.js
+SHA256: da22a4196861d0c582216cc10ec63921418b7267f8004f97224ed10d38a00180
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { spawnSync } from "node:child_process";
+L0004 | import { classifyNextActionDate, toDateInputValue } from "../src/dateUtils.js";
+L0005 | 
+L0006 | test("classifyNextActionDate ignores empty dates", () => {
+L0007 |   assert.equal(classifyNextActionDate("", "2026-06-02"), "none");
+L0008 | });
+L0009 | 
+L0010 | test("classifyNextActionDate detects overdue dates", () => {
+L0011 |   assert.equal(classifyNextActionDate("2026-06-01", "2026-06-02"), "overdue");
+L0012 | });
+L0013 | 
+L0014 | test("classifyNextActionDate detects today and next three days", () => {
+L0015 |   assert.equal(classifyNextActionDate("2026-06-02", "2026-06-02"), "upcoming");
+L0016 |   assert.equal(classifyNextActionDate("2026-06-05", "2026-06-02"), "upcoming");
+L0017 | });
+L0018 | 
+L0019 | test("classifyNextActionDate ignores dates beyond three days", () => {
+L0020 |   assert.equal(classifyNextActionDate("2026-06-06", "2026-06-02"), "none");
+L0021 | });
+L0022 | 
+L0023 | test("toDateInputValue returns YYYY-MM-DD", () => {
+L0024 |   assert.equal(toDateInputValue(new Date(2026, 5, 2, 23, 10)), "2026-06-02");
+L0025 | });
+L0026 | 
+L0027 | test("Shanghai midnight uses the local day for drafts and overdue classification", () => {
+L0028 |   const dates = new URL("../src/dateUtils.js", import.meta.url).href;
+L0029 |   const model = new URL("../src/model.js", import.meta.url).href;
+L0030 |   const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+L0031 |     import assert from "node:assert/strict";
+L0032 |     import { toDateInputValue, classifyNextActionDate } from ${JSON.stringify(dates)};
+L0033 |     import { todayString } from ${JSON.stringify(model)};
+L0034 |     const now = new Date("2026-09-20T16:05:00Z");
+L0035 |     assert.equal(now.getHours(), 0);
+L0036 |     assert.equal(toDateInputValue(now), "2026-09-21");
+L0037 |     assert.equal(todayString(now), "2026-09-21");
+L0038 |     assert.equal(classifyNextActionDate("2026-09-20", toDateInputValue(now)), "overdue");
+L0039 |   `], { encoding: "utf8", env: { ...process.env, TZ: "Asia/Shanghai" } });
+L0040 |   assert.equal(result.status, 0, result.stderr);
+L0041 | });
+L0042 | 
+L0043 | test("invalid calendar dates do not produce misleading follow-up highlights", () => {
+L0044 |   assert.equal(classifyNextActionDate("2026-02-30", "2026-03-01"), "none");
+L0045 | });
+
+========================================================================
+FILE: application-tracker-extension/test/dateValue.test.js
+SHA256: 4bb0be7e59968fb108193a45fe20fcfb407f6f27a80f610d1e450040ea6bdb66
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { parseDateValue, formatDateValue, validateDateValue } from "../src/assistant/dateValue.js";
+L0004 | 
+L0005 | test("dates validate calendar days and preserve month precision", () => {
+L0006 |   for (const value of ["2022-09", "2022/09", "2022年09月"]) assert.deepEqual(parseDateValue(value), { year: 2022, month: 9, day: null });
+L0007 |   assert.equal(formatDateValue("2022-09", "yyyy-MM"), "2022-09");
+L0008 |   assert.equal(formatDateValue("2022-09", "YYYY年MM月"), "2022年09月");
+L0009 |   assert.equal(formatDateValue("2022-09", "YYYY/MM"), "2022/09");
+L0010 |   assert.equal(formatDateValue("2022-09", "YYYY-MM-DD"), "");
+L0011 |   assert.equal(formatDateValue("2022-09", "YYYY-MM-DD", { allowDefaultDay: true }), "2022-09-01");
+L0012 |   for (const invalid of ["2023-02-29", "2024-02-30", "2026-04-31", "2026-13", "2026-00", "2026-09-00", "invalid"]) assert.equal(parseDateValue(invalid), null, invalid);
+L0013 |   assert.equal(formatDateValue("2024-02-29", "DD/MM/YYYY"), "29/02/2024");
+L0014 |   assert.equal(validateDateValue({ dateFormat: "DD/MM/YYYY" }, "29/02/2024"), "");
+L0015 | });
+L0016 | 
+L0017 | test("range validation checks both ends, format and chronological order", () => {
+L0018 |   const field = { dateRange: true, dateFormat: "YYYY-MM" };
+L0019 |   assert.equal(validateDateValue(field, '["2022-09","2023-06"]'), "");
+L0020 |   for (const value of ['["2023-06","2022-09"]', '["2022-09"]', '["2022-09","2023-13"]', '["2022/09","2023/06"]', '2022-09']) assert.ok(validateDateValue(field, value), value);
+L0021 |   assert.ok(validateDateValue({ type: "date" }, "2022-09"));
+L0022 | });
+
+========================================================================
+FILE: application-tracker-extension/test/duplicates.test.js
+SHA256: 6bebf36213d8e4119ac64e2fb0b09f40115e8f4bac6769b4a848e23542c744bb
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { findPotentialDuplicate } from "../src/duplicates.js";
+L0004 | 
+L0005 | test("findPotentialDuplicate detects matching portal link", () => {
+L0006 |   const duplicate = findPotentialDuplicate({
+L0007 |     company: "Other",
+L0008 |     role: "Other",
+L0009 |     portalLink: "https://example.com/job"
+L0010 |   }, [
+L0011 |     {
+L0012 |       id: "1",
+L0013 |       company: "Acme",
+L0014 |       role: "Analyst",
+L0015 |       portalLink: "https://example.com/job"
+L0016 |     }
+L0017 |   ]);
+L0018 | 
+L0019 |   assert.deepEqual(duplicate, {
+L0020 |     reason: "portalLink",
+L0021 |     record: {
+L0022 |       id: "1",
+L0023 |       company: "Acme",
+L0024 |       role: "Analyst",
+L0025 |       portalLink: "https://example.com/job"
+L0026 |     }
+L0027 |   });
+L0028 | });
+L0029 | 
+L0030 | test("findPotentialDuplicate detects matching company and role case-insensitively", () => {
+L0031 |   const duplicate = findPotentialDuplicate({
+L0032 |     company: " acme ",
+L0033 |     role: "analyst",
+L0034 |     portalLink: "https://example.com/new"
+L0035 |   }, [
+L0036 |     {
+L0037 |       id: "1",
+L0038 |       company: "Acme",
+L0039 |       role: "Analyst",
+L0040 |       portalLink: "https://example.com/job"
+L0041 |     }
+L0042 |   ]);
+L0043 | 
+L0044 |   assert.equal(duplicate.reason, "companyRole");
+L0045 |   assert.equal(duplicate.record.id, "1");
+L0046 | });
+L0047 | 
+L0048 | test("findPotentialDuplicate ignores current edited record", () => {
+L0049 |   const duplicate = findPotentialDuplicate({
+L0050 |     id: "1",
+L0051 |     company: "Acme",
+L0052 |     role: "Analyst",
+L0053 |     portalLink: "https://example.com/job"
+L0054 |   }, [
+L0055 |     {
+L0056 |       id: "1",
+L0057 |       company: "Acme",
+L0058 |       role: "Analyst",
+L0059 |       portalLink: "https://example.com/job"
+L0060 |     }
+L0061 |   ]);
+L0062 | 
+L0063 |   assert.equal(duplicate, null);
+L0064 | });
+
+========================================================================
+FILE: application-tracker-extension/test/excel.test.js
+SHA256: 4ef082bf7a57649058fc480d6f65b512071391c29884c079d2e0ab2ce01ef62c
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { createRecord } from "../src/model.js";
+L0004 | import {
+L0005 |   buildPreImportBackupFilename,
+L0006 |   buildWorkbookSheets,
+L0007 |   EXPORT_COLUMNS,
+L0008 |   recordsToDisplayRows,
+L0009 |   recordsToExportRows,
+L0010 |   rowsToImportedRecords,
+L0011 |   workbookToImportedRecords
+L0012 | } from "../src/excel.js";
+L0013 | 
+L0014 | test("recordsToExportRows includes all required export columns", () => {
+L0015 |   const rows = recordsToExportRows([{
+L0016 |     id: "id-1",
+L0017 |     company: "Acme",
+L0018 |     role: "Analyst",
+L0019 |     base: "London",
+L0020 |     portalLink: "https://example.com/job",
+L0021 |     pageTitle: "Analyst - Acme",
+L0022 |     source: "company_portal",
+L0023 |     appliedDate: "2026-06-02",
+L0024 |     status: "applied",
+L0025 |     statusHistory: [{ status: "applied", date: "2026-06-02T10:00:00.000Z" }],
+L0026 |     nextActionDate: "2026-06-05",
+L0027 |     jdText: "JD",
+L0028 |     notes: "Notes",
+L0029 |     createdAt: "2026-06-02T10:00:00.000Z",
+L0030 |     updatedAt: "2026-06-02T10:00:00.000Z"
+L0031 |   }]);
+L0032 | 
+L0033 |   assert.deepEqual(Object.keys(rows[0]), EXPORT_COLUMNS);
+L0034 |   assert.equal(rows[0].statusHistory, "[{\"status\":\"applied\",\"date\":\"2026-06-02T10:00:00.000Z\"}]");
+L0035 | });
+L0036 | 
+L0037 | test("recordsToDisplayRows uses readable Chinese headers and labels", () => {
+L0038 |   const rows = recordsToDisplayRows([{
+L0039 |     id: "id-1",
+L0040 |     company: "Acme",
+L0041 |     role: "Analyst",
+L0042 |     base: "London",
+L0043 |     portalLink: "https://example.com/job",
+L0044 |     pageTitle: "Analyst - Acme",
+L0045 |     source: "company_portal",
+L0046 |     appliedDate: "2026-06-02",
+L0047 |     status: "oa",
+L0048 |     statusHistory: [{ status: "applied", date: "2026-06-02T10:00:00.000Z" }],
+L0049 |     nextActionDate: "2026-06-05",
+L0050 |     jdText: "JD",
+L0051 |     notes: "Notes",
+L0052 |     createdAt: "2026-06-02T10:00:00.000Z",
+L0053 |     updatedAt: "2026-06-02T10:00:00.000Z"
+L0054 |   }]);
+L0055 | 
+L0056 |   assert.deepEqual(Object.keys(rows[0]), [
+L0057 |     "公司",
+L0058 |     "岗位",
+L0059 |     "Base 地",
+L0060 |     "当前进度",
+L0061 |     "投递日期",
+L0062 |     "下次跟进",
+L0063 |     "投递来源",
+L0064 |     "Portal 链接",
+L0065 |     "网页标题",
+L0066 |     "JD 原文或要点",
+L0067 |     "备注",
+L0068 |     "进度时间线",
+L0069 |     "创建时间",
+L0070 |     "更新时间",
+L0071 |     "记录 ID"
+L0072 |   ]);
+L0073 |   assert.equal(rows[0]["当前进度"], "OA / 笔试 / Online Assessment");
+L0074 |   assert.equal(rows[0]["投递来源"], "公司官网 / Portal");
+L0075 | });
+L0076 | 
+L0077 | test("rowsToImportedRecords validates required columns", () => {
+L0078 |   assert.throws(() => rowsToImportedRecords([{ company: "Acme" }]), /Missing required column: id/);
+L0079 | });
+L0080 | 
+L0081 | test("rowsToImportedRecords normalizes exported rows", () => {
+L0082 |   const [record] = rowsToImportedRecords([{
+L0083 |     id: "id-1",
+L0084 |     company: "Acme",
+L0085 |     role: "Analyst",
+L0086 |     base: "London",
+L0087 |     portalLink: "https://example.com/job",
+L0088 |     pageTitle: "Analyst - Acme",
+L0089 |     source: "company_portal",
+L0090 |     appliedDate: "2026-06-02",
+L0091 |     status: "applied",
+L0092 |     statusHistory: "[{\"status\":\"applied\",\"date\":\"2026-06-02T10:00:00.000Z\"}]",
+L0093 |     nextActionDate: "",
+L0094 |     jdText: "",
+L0095 |     notes: "",
+L0096 |     createdAt: "2026-06-02T10:00:00.000Z",
+L0097 |     updatedAt: "2026-06-02T10:00:00.000Z"
+L0098 |   }]);
+L0099 | 
+L0100 |   assert.equal(record.id, "id-1");
+L0101 |   assert.equal(record.statusHistory.length, 1);
+L0102 |   assert.equal(record.source, "company_portal");
+L0103 | });
+L0104 | 
+L0105 | test("buildPreImportBackupFilename creates dated xlsx backup filename", () => {
+L0106 |   assert.equal(
+L0107 |     buildPreImportBackupFilename("2026-06-02"),
+L0108 |     "application-records-backup-before-import-2026-06-02.xlsx"
+L0109 |   );
+L0110 | });
+L0111 | 
+L0112 | test("buildWorkbookSheets places readable sheet before restore data sheet", () => {
+L0113 |   const sheets = buildWorkbookSheets([{
+L0114 |     id: "id-1",
+L0115 |     company: "Acme",
+L0116 |     role: "Analyst",
+L0117 |     base: "London",
+L0118 |     portalLink: "https://example.com/job",
+L0119 |     pageTitle: "Analyst - Acme",
+L0120 |     source: "company_portal",
+L0121 |     appliedDate: "2026-06-02",
+L0122 |     status: "applied",
+L0123 |     statusHistory: [{ status: "applied", date: "2026-06-02T10:00:00.000Z" }],
+L0124 |     nextActionDate: "",
+L0125 |     jdText: "",
+L0126 |     notes: "",
+L0127 |     createdAt: "2026-06-02T10:00:00.000Z",
+L0128 |     updatedAt: "2026-06-02T10:00:00.000Z"
+L0129 |   }]);
+L0130 | 
+L0131 |   assert.equal(sheets[0].name, "投递记录");
+L0132 |   assert.equal(sheets[0].hidden, 0);
+L0133 |   assert.equal(sheets[0].rows[0]["公司"], "Acme");
+L0134 |   assert.equal(sheets[1].name, "_restore_data");
+L0135 |   assert.equal(sheets[1].hidden, 2);
+L0136 |   assert.equal(sheets[1].rows[0].company, "Acme");
+L0137 | });
+L0138 | 
+L0139 | const excelNow = "2026-10-13T08:00:00.000Z";
+L0140 | const excelRecord = (id, now = excelNow) => ({ ...createRecord({ company: `示例公司 ${id}`, role: "分析师", portalLink: "微信内推", source: "referral", appliedDate: "2026-10-13", status: "applied", notes: "原备注" }, now), id });
+L0141 | function importSheets(sheets, now = "2026-10-14T08:00:00.000Z") {
+L0142 |   const workbook = { SheetNames: sheets.map((sheet) => sheet.name), Sheets: Object.fromEntries(sheets.map((sheet) => [sheet.name, sheet.rows])), Workbook: { Sheets: sheets.map((sheet) => ({ Hidden: sheet.hidden })) } };
+L0143 |   return workbookToImportedRecords(workbook, (rows) => rows, now);
+L0144 | }
+L0145 | 
+L0146 | test("visible Excel edits take precedence and stable IDs retain metadata after sorting", () => {
+L0147 |   const first = excelRecord("first"), second = excelRecord("second");
+L0148 |   const sheets = buildWorkbookSheets([first, second]);
+L0149 |   sheets[0].rows.reverse();
+L0150 |   sheets[0].rows[1]["备注"] = "Excel 修改后的备注";
+L0151 |   sheets[0].rows[1]["当前进度"] = "Offer";
+L0152 |   const [unchanged, changed] = importSheets(sheets);
+L0153 |   assert.deepEqual(unchanged, second);
+L0154 |   assert.equal(changed.id, first.id);
+L0155 |   assert.equal(changed.notes, "Excel 修改后的备注");
+L0156 |   assert.equal(changed.status, "offer");
+L0157 |   assert.equal(changed.createdAt, first.createdAt);
+L0158 |   assert.equal(changed.updatedAt, "2026-10-14T08:00:00.000Z");
+L0159 |   assert.deepEqual(changed.statusHistory[0], first.statusHistory[0]);
+L0160 |   assert.equal(changed.statusHistory[1].status, "offer");
+L0161 | });
+L0162 | 
+L0163 | test("visible-only Excel imports readable labels, history and date cells", () => {
+L0164 |   const sheets = buildWorkbookSheets([excelRecord("first")]).slice(0, 1);
+L0165 |   sheets[0].rows[0]["投递日期"] = new Date("2026-10-13T00:00:00Z");
+L0166 |   sheets[0].rows[0]["投递来源"] = "内推";
+L0167 |   const [record] = importSheets(sheets);
+L0168 |   assert.equal(record.source, "referral");
+L0169 |   assert.equal(record.appliedDate, "2026-10-13");
+L0170 |   assert.equal(record.statusHistory[0].status, "applied");
+L0171 |   assert.equal(record.portalLink, "微信内推");
+L0172 | });
+L0173 | 
+L0174 | test("new visible rows receive their own IDs without taking another row's history", () => {
+L0175 |   const first = excelRecord("first");
+L0176 |   const sheets = buildWorkbookSheets([first]);
+L0177 |   sheets[0].rows.push({ ...sheets[0].rows[0], "公司": "新增示例公司", "记录 ID": "", "创建时间": "", "更新时间": "", "进度时间线": "" });
+L0178 |   const imported = importSheets(sheets);
+L0179 |   assert.equal(imported.length, 2);
+L0180 |   assert.notEqual(imported[1].id, first.id);
+L0181 |   assert.equal(imported[1].createdAt, "2026-10-14T08:00:00.000Z");
+L0182 | });
+L0183 | 
+L0184 | test("old Excel metadata remains compatible when association is unambiguous", () => {
+L0185 |   const first = excelRecord("first");
+L0186 |   const sheets = buildWorkbookSheets([first]);
+L0187 |   delete sheets[0].rows[0]["记录 ID"];
+L0188 |   sheets[0].rows[0]["备注"] = "旧版可见表的编辑";
+L0189 |   const [record] = importSheets(sheets);
+L0190 |   assert.equal(record.id, first.id);
+L0191 |   assert.equal(record.notes, "旧版可见表的编辑");
+L0192 |   assert.deepEqual(record.statusHistory, first.statusHistory);
+L0193 |   assert.deepEqual(importSheets([sheets[1]])[0], first);
+L0194 | });
+L0195 | 
+L0196 | test("ambiguous old Excel rows and changed system metadata fail clearly instead of ignoring edits", () => {
+L0197 |   const first = excelRecord("first"), second = excelRecord("second");
+L0198 |   const sheets = buildWorkbookSheets([first, second]);
+L0199 |   delete sheets[0].rows[0]["记录 ID"];
+L0200 |   sheets[0].rows[0]["备注"] = "无法按创建时间唯一关联的编辑";
+L0201 |   assert.throws(() => importSheets(sheets), /无法唯一关联/);
+L0202 |   const changedId = buildWorkbookSheets([first]); changedId[0].rows[0]["记录 ID"] = "unrecognized";
+L0203 |   assert.throws(() => importSheets(changedId), /记录 ID/);
+L0204 |   const changedTime = buildWorkbookSheets([first]); changedTime[0].rows[0]["创建时间"] = "2025-01-01T00:00:00Z";
+L0205 |   assert.throws(() => importSheets(changedTime), /系统时间列/);
+L0206 | });
+L0207 | 
+L0208 | test("Excel import validates visible data and explicitly reads edited timelines", () => {
+L0209 |   const first = excelRecord("first");
+L0210 |   const sheets = buildWorkbookSheets([first]);
+L0211 |   sheets[0].rows[0]["进度时间线"] += " -> 2026-10-14T08:00:00Z Offer";
+L0212 |   assert.equal(importSheets(sheets)[0].statusHistory.length, 3);
+L0213 |   assert.equal(importSheets(sheets)[0].statusHistory.at(-1).status, "applied");
+L0214 |   sheets[0].rows[0]["投递日期"] = "2026-02-30";
+L0215 |   assert.throws(() => importSheets(sheets), /日期/);
+L0216 |   sheets[0].rows[0]["投递日期"] = "2026-10-13";
+L0217 |   sheets[0].rows[0]["Portal 链接"] = "javascript:alert(1)";
+L0218 |   assert.throws(() => importSheets(sheets), /http/);
+L0219 | });
+L0220 | 
+L0221 | test("visible-only status edits retain supplied history and append the current status", () => {
+L0222 |   const first = excelRecord("first");
+L0223 |   const sheets = buildWorkbookSheets([first]).slice(0, 1);
+L0224 |   sheets[0].rows[0]["当前进度"] = "Offer";
+L0225 |   const [record] = importSheets(sheets);
+L0226 |   assert.equal(record.id, first.id);
+L0227 |   assert.equal(record.status, "offer");
+L0228 |   assert.deepEqual(record.statusHistory[0], first.statusHistory[0]);
+L0229 |   assert.deepEqual(record.statusHistory[1], { status: "offer", date: "2026-10-14T08:00:00.000Z" });
+L0230 |   assert.equal(record.createdAt, first.createdAt);
+L0231 |   assert.equal(record.updatedAt, "2026-10-14T08:00:00.000Z");
+L0232 | });
+L0233 | 
+L0234 | test("explicit Excel history edits keep intermediate events and reconcile current status", () => {
+L0235 |   const first = excelRecord("first");
+L0236 |   const sheets = buildWorkbookSheets([first]);
+L0237 |   sheets[0].rows[0]["当前进度"] = "Offer";
+L0238 |   sheets[0].rows[0]["进度时间线"] += " -> 2026-10-13T12:00:00Z OA / 笔试 / Online Assessment";
+L0239 |   const [record] = importSheets(sheets);
+L0240 |   assert.deepEqual(record.statusHistory, [
+L0241 |     first.statusHistory[0],
+L0242 |     { status: "oa", date: "2026-10-13T12:00:00Z" },
+L0243 |     { status: "offer", date: "2026-10-14T08:00:00.000Z" }
+L0244 |   ]);
+L0245 |   assert.equal(record.updatedAt, "2026-10-14T08:00:00.000Z");
+L0246 |   sheets[0].rows[0]["进度时间线"] += " -> 2026-10-13T14:00:00Z Offer";
+L0247 |   const [alreadyConsistent] = importSheets(sheets);
+L0248 |   assert.equal(alreadyConsistent.statusHistory.length, 3);
+L0249 |   assert.deepEqual(alreadyConsistent.statusHistory.at(-1), { status: "offer", date: "2026-10-13T14:00:00Z" });
+L0250 | });
+
+========================================================================
+FILE: application-tracker-extension/test/jobInfo.test.js
+SHA256: 8174589e5743330e6df788986110b3a4e1a807539284b507b65f091f1596e356
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import vm from "node:vm";
+L0004 | import { collectJobSignals } from "../src/jobInfo/collectSignals.js";
+L0005 | import { extractJobInfo, sortRecentJobs, sanitizeJobUrl } from "../src/jobInfo/extractJobInfo.js";
+L0006 | 
+L0007 | function collectJsonLd(values, extra = {}) {
+L0008 |   const scripts = values.map((value) => ({ textContent: typeof value === "string" ? value : JSON.stringify(value) }));
+L0009 |   const document = { title: "", querySelector: () => null, querySelectorAll: (selector) => selector === "script[type='application/ld+json']" ? scripts : [] };
+L0010 |   // Recreate the function from its source, as chrome.scripting.executeScript does.
+L0011 |   return JSON.parse(JSON.stringify(vm.runInNewContext(`(${collectJobSignals.toString()})()`, {
+L0012 |     document: Object.assign(document, extra), location: { hostname: "careers.example.com", pathname: "/jobs/123" }
+L0013 |   })));
+L0014 | }
+L0015 | 
+L0016 | test("collectJobSignals reads object, array, @graph and nested JobPosting JSON-LD", () => {
+L0017 |   const posting = { "@type": "JobPosting", title: "财务实习生", hiringOrganization: { name: "某某集团" }, jobLocation: { address: { addressLocality: "深圳" } } };
+L0018 |   for (const data of [posting, [posting], { "@graph": [{ "@type": "Organization" }, posting] }, { mainEntity: posting }]) {
+L0019 |     const signals = collectJsonLd([data]);
+L0020 |     assert.deepEqual(signals.jobPostings, [{ title: "财务实习生", company: "某某集团", base: "深圳" }]);
+L0021 |     assert.equal(signals.hostname, "careers.example.com");
+L0022 |     assert.equal(signals.pathname, "/jobs/123");
+L0023 |     assert.equal(extractJobInfo(signals).source.role, "结构化数据");
+L0024 |   }
+L0025 | });
+L0026 | 
+L0027 | test("JSON-LD skips malformed scripts and combines location arrays without duplicate regions", () => {
+L0028 |   const signals = collectJsonLd(["{broken", { "@type": ["Thing", "JobPosting"], title: "Graduate Analyst", hiringOrganization: { name: "Some Bank" }, jobLocation: [
+L0029 |     { address: { addressRegion: "广东省", addressLocality: "深圳" } }, { address: { addressRegion: "香港", addressLocality: "香港" } }
+L0030 |   ] }]);
+L0031 |   assert.deepEqual(signals.jobPostings, [{ title: "Graduate Analyst", company: "Some Bank", base: "广东省 深圳 / 香港" }]);
+L0032 | });
+L0033 | 
+L0034 | test("extractJobInfo follows each field's structured, label, site, title and text priority", () => {
+L0035 |   const result = extractJobInfo({
+L0036 |     jobPostings: [{ company: "某某集团" }], labels: { company: ["另一集团"], role: ["财务实习生"] },
+L0037 |     siteCandidates: { role: ["审计助理"], base: ["深圳"] }, meta: { "og:site_name": "某某科技" },
+L0038 |     classCandidates: { company: ["页面集团"], role: ["管培生"], base: ["北京"] }
+L0039 |   });
+L0040 |   assert.deepEqual(result, { company: "某某集团", role: "财务实习生", base: "深圳", source: { company: "结构化数据", role: "页面标签", base: "页面标签" }, confidence: { company: "high", role: "high", base: "high" } });
+L0041 | });
+L0042 | 
+L0043 | test("extractJobInfo reads meta names and page headings", () => {
+L0044 |   const result = extractJobInfo({ meta: { "og:site_name": "Example Partners", "og:title": "Graduate Analyst" }, headings: ["财务实习生"] });
+L0045 |   assert.equal(result.company, "Example Partners");
+L0046 |   assert.equal(result.role, "财务实习生");
+L0047 |   assert.equal(result.confidence.company, "medium");
+L0048 |   assert.equal(result.source.role, "网页标题");
+L0049 | });
+L0050 | 
+L0051 | test("extractJobInfo handles the agreed Chinese and English title examples", () => {
+L0052 |   for (const [documentTitle, company, role, base] of [
+L0053 |     ["财务实习生-某某集团-招聘官网", "某某集团", "财务实习生", ""],
+L0054 |     ["【审计助理_深圳】某某会计师事务所招聘", "某某会计师事务所", "审计助理", "深圳"],
+L0055 |     ["Graduate Analyst | Some Bank Careers", "Some Bank", "Graduate Analyst", ""],
+L0056 |     ["「Graduate Analyst」Some Bank / Hong Kong / LinkedIn", "Some Bank", "Graduate Analyst", "Hong Kong"],
+L0057 |     ["华润集团招聘官网", "华润集团", "", ""],
+L0058 |     ["某某集团校园招聘", "某某集团", "", ""],
+L0059 |     ["审计助理招聘 · 某某事务所", "某某事务所", "审计助理", ""]
+L0060 |   ]) {
+L0061 |     const result = extractJobInfo({ documentTitle });
+L0062 |     assert.deepEqual([result.company, result.role, result.base], [company, role, base], documentTitle);
+L0063 |   }
+L0064 | });
+L0065 | 
+L0066 | test("platform and application page names cannot become a company or role", () => {
+L0067 |   for (const name of ["智联招聘", "智联", "BOSS直聘", "前程无忧", "51job", "猎聘", "猎聘网", "拉勾", "拉勾招聘", "实习僧", "牛客", "牛客网", "应届生求职网", "脉脉", "LinkedIn", "领英", "JobsDB", "CTgoodjobs", "Indeed", "Moka", "填写简历", "简历填写", "我的简历", "职位详情", "岗位详情", "申请职位", "投递简历", "个人中心", "首页", "登录", "注册", "校园招聘", "Careers", "Jobs"]) {
+L0068 |     const result = extractJobInfo({ documentTitle: name, meta: { "og:site_name": name }, headings: [name], labels: { company: [name], role: [name] }, classCandidates: { company: [name], role: [name] } });
+L0069 |     assert.equal(result.company, "", name);
+L0070 |     assert.equal(result.role, "", name);
+L0071 |   }
+L0072 | });
+L0073 | 
+L0074 | test("known-site candidates preserve CTgoodjobs, JobsDB and Moka extraction", () => {
+L0075 |   for (const hostname of ["www.ctgoodjobs.hk", "hk.jobsdb.com", "jobs.mokahr.com", "job.swsmu.com"]) {
+L0076 |     const result = extractJobInfo({ hostname, siteCandidates: { company: ["Example Capital Limited"], role: ["Graduate Analyst"], base: ["Hong Kong"] } });
+L0077 |     assert.deepEqual([result.company, result.role, result.base], ["Example Capital Limited", "Graduate Analyst", "Hong Kong"]);
+L0078 |     assert.equal(result.source.role, "页面标签");
+L0079 |   }
+L0080 |   const result = extractJobInfo({ documentTitle: "某某公司 - 校园招聘", siteCandidates: { company: ["某某公司"], role: ["2027届-财务专员（上海）", "校园"] } });
+L0081 |   assert.equal(result.role, "2027届-财务专员（上海）");
+L0082 |   assert.equal(extractJobInfo({ documentTitle: "某某基金管理有限公司-招聘", siteCandidates: { role: ["职位申请", "量化研究员"] } }).role, "量化研究员");
+L0083 | });
+L0084 | 
+L0085 | test("class guesses and logo alt are low confidence and empty locations stay empty", () => {
+L0086 |   const result = extractJobInfo({ classCandidates: { role: ["量化研究员"], base: ["-", "工作地点"] }, logoAlts: ["某某集团"] });
+L0087 |   assert.equal(result.company, "某某集团");
+L0088 |   assert.equal(result.role, "量化研究员");
+L0089 |   assert.equal(result.confidence.company, "low");
+L0090 |   assert.equal(result.source.role, "页面文字");
+L0091 |   assert.equal(result.base, "");
+L0092 | });
+L0093 | 
+L0094 | test("recent jobs prioritize the exact host then newest capture, without mutating inputs or assigning another job", () => {
+L0095 |   const jobs = [
+L0096 |     { company: "甲公司", role: "分析师", host: "other.example", capturedAt: 500 },
+L0097 |     { company: "乙公司", role: "专员", host: "careers.example", capturedAt: 100 },
+L0098 |     { company: "丙公司", role: "管培生", url: "https://careers.example/jobs/3", capturedAt: 200 }
+L0099 |   ];
+L0100 |   assert.deepEqual(sortRecentJobs(jobs, "careers.example").map((job) => job.company), ["丙公司", "乙公司", "甲公司"]);
+L0101 |   assert.equal(jobs[0].company, "甲公司");
+L0102 |   assert.equal(extractJobInfo({ documentTitle: "填写简历", hostname: "careers.example" }, { recentJobs: jobs }).role, "");
+L0103 | });
+L0104 | 
+L0105 | test("job URL identity strips query, hash and credentials and rejects invalid URLs", () => {
+L0106 |   assert.equal(sanitizeJobUrl("https://careers.example/jobs/1?token=private#application"), "https://careers.example/jobs/1");
+L0107 |   assert.equal(sanitizeJobUrl("https://user:secret@careers.example/jobs/2"), "https://careers.example/jobs/2");
+L0108 |   assert.equal(sanitizeJobUrl("not a URL"), "");
+L0109 |   assert.equal(sanitizeJobUrl("javascript:alert(1)"), "");
+L0110 | });
+
+========================================================================
+FILE: application-tracker-extension/test/matching.test.js
+SHA256: 64dbdc5935c1f70f94cf5ebb51c34cfeafe0380d2e439c7448ba84fdfae923c2
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { cleanQuestion, pageFacts, factsFromProfile, preparePlan, parsePeriod, MEMORY_SCOPE_VERSION } from "../src/assistant/planner.js";
+L0004 | import { buildCatalog } from "../src/assistant/aiPairing.js";
+L0005 | import { buildDraftBatch } from "../src/assistant/ai.js";
+L0006 | import { optionMatch } from "../src/assistant/optionMatch.js";
+L0007 | 
+L0008 | // Fictional data only.
+L0009 | const profile = { fullNameZh: "林一", fullName: "Yi Lin", englishName: "Evan", email: "a@example.com", phone: "13800000000",
+L0010 |   masterUniversityZh: "示例港岛大学", masterUniversity: "Example Island University", masterDegreeZh: "硕士", masterMajorZh: "会计学", masterStartDate: "2026-08", masterGraduationDate: "2027-07",
+L0011 |   bachelorUniversityZh: "示例伦敦学院", bachelorUniversity: "Example London College", bachelorDegreeZh: "本科", bachelorMajorZh: "会计与金融", bachelorStartDate: "2023-09", bachelorGraduationDate: "2026-07",
+L0012 |   internships: [{ companyZh: "示例运动科技", company: "Example Sports Tech", roleZh: "财务实习生", period: "2025.06-2025.08", descriptionZh: "负责税务申报。" }, { companyZh: "示例咨询", roleZh: "ESG 实习生", period: "2024.07-2024.09" }],
+L0013 |   commonAnswers: { expectedSalary: { zh: "面议" }, currentLocation: { zh: "深圳" }, selfIntroduction: { zh: "这是自我介绍" } } };
+L0014 | const zh = pageFacts(profile, "zh");
+L0015 | const url = "https://bank.example/campus/apply?jobId=2027";
+L0016 | const field = (label, extra = {}) => ({ fieldId: `${extra.groupId || "page"}:${label}:${extra.n || 0}`, groupId: "page", label, kind: "text", type: "text", supported: true, value: "", options: [], constraints: {}, section: "基本信息", group: "", ...extra });
+L0017 | const plan = (fields, facts = zh, memories = [], language = "zh", bindings = {}) => preparePlan({ fields, url, title: "示例银行" }, facts, memories, language, bindings);
+L0018 | const block = (groupId, section, labels, extra = {}) => labels.map((label, n) => field(label, { groupId, section, n, ...extra }));
+L0019 | const answers = (items) => items.map((item) => item.answer);
+L0020 | 
+L0021 | test("question numbers and notes that do not change the fact are ignored", () => {
+L0022 |   assert.equal(cleanQuestion("2. 自我评价"), "自我评价");
+L0023 |   assert.equal(cleanQuestion("期望薪资（税前年薪）"), "期望薪资(税前年薪)", "salary qualifications change the requested fact");
+L0024 |   assert.equal(cleanQuestion("3、请描述（500字以内）"), "请描述");
+L0025 |   assert.equal(cleanQuestion("电话（家庭）"), "电话(家庭)", "a family note changes whose phone is asked");
+L0026 |   assert.deepEqual(answers(plan([field("常用邮箱"), field("现居住城市"), field("期望薪资"), field("2. 自我评价", { kind: "textarea" }), field("电话（家庭）")])), ["a@example.com", "深圳", "面议", "这是自我介绍", ""]);
+L0027 | });
+L0028 | 
+L0029 | test("unresolved education blocks follow page order from the highest degree and can be re-pointed", () => {
+L0030 |   const fields = [...block("edu1", "教育经历", ["学历", "毕业院校", "所学专业"]), ...block("edu2", "教育经历", ["学历", "毕业院校", "所学专业"])];
+L0031 |   const items = plan(fields);
+L0032 |   assert.deepEqual(answers(items), ["硕士", "示例港岛大学", "会计学", "本科", "示例伦敦学院", "会计与金融"]);
+L0033 |   assert.ok(items.every((item) => item.bindingAuto && /按页面顺序/.test(item.reason)));
+L0034 |   const swapped = plan(fields, zh, [], "zh", { [items[0].bindingKey]: "education.bachelor" });
+L0035 |   assert.deepEqual(answers(swapped).slice(1, 2).concat(answers(swapped).slice(4, 5)), ["示例伦敦学院", "示例港岛大学"], "the other block takes the remaining degree");
+L0036 |   const empty = plan(fields, zh, [], "zh", { [items[0].bindingKey]: "education.unknown" });
+L0037 |   assert.deepEqual(answers(empty).slice(0, 3), ["", "", ""]); assert.equal(empty[4].answer, "示例伦敦学院", "an explicit unknown leaves the first slot empty instead of shifting the second");
+L0038 |   const chronological = plan(block("a", "教育经历（请从本科开始填写）", ["学校名称"]).concat(block("b", "教育经历（请从本科开始填写）", ["学校名称"])));
+L0039 |   assert.deepEqual(answers(chronological), ["示例伦敦学院", "示例港岛大学"], "a degree word in a shared heading is not one block's level");
+L0040 |   assert.deepEqual(answers(plan(block("only", "本科教育", ["学校名称"]))), ["示例伦敦学院"], "a heading over a single block still names its level");
+L0041 | });
+L0042 | 
+L0043 | test("page order never maps headless, other-level, surplus or ambiguous blocks", () => {
+L0044 |   assert.deepEqual(answers(plan([...block("a", "附加信息", ["学校名称"]), ...block("b", "附加信息", ["学校名称"])])), ["", ""], "no education heading");
+L0045 |   assert.deepEqual(answers(plan([...block("hs", "高中教育经历", ["学校名称"]), ...block("u", "教育经历", ["学校名称"])])), ["", "示例港岛大学"]);
+L0046 |   const three = plan([1, 2, 3].flatMap((n) => block(`x${n}`, "实习经历", ["实习单位"])));
+L0047 |   assert.deepEqual(answers(three), ["示例运动科技", "示例咨询", ""]);
+L0048 |   assert.deepEqual(answers(plan(block("merged", "实习经历", ["公司", "公司"]))), ["", ""], "two company questions in one block are two internships");
+L0049 | });
+L0050 | 
+L0051 | test("a value the website already shows pins its block before page order", () => {
+L0052 |   const fields = [...block("e1", "教育经历", ["学校名称", "专业"]), ...block("e2", "教育经历", ["学校名称", "专业"])];
+L0053 |   fields[0].value = "示例伦敦学院";
+L0054 |   assert.deepEqual(answers(plan(fields)), ["", "会计与金融", "示例港岛大学", "会计学"]);
+L0055 | });
+L0056 | 
+L0057 | test("internship synonyms, split periods and date ranges fill from the existing profile", () => {
+L0058 |   const items = plan(block("job1", "实习经历", ["实习单位", "职务", "开始时间", "结束时间", "工作描述"], {}).map((item, n) => n === 4 ? { ...item, kind: "textarea" } : item));
+L0059 |   assert.deepEqual(answers(items), ["示例运动科技", "财务实习生", "2025-06", "2025-08", "负责税务申报。"]);
+L0060 |   const [, range] = plan([field("实习单位", { groupId: "job1", section: "实习经历" }), field("实习时间", { groupId: "job1", section: "实习经历", kind: "date", type: "text", dateRange: true, dateFormat: "YYYY-MM" })]);
+L0061 |   assert.equal(range.answer, JSON.stringify(["2025-06", "2025-08"]));
+L0062 |   assert.deepEqual(parsePeriod("2024.09-至今"), { start: "2024-09", end: "" });
+L0063 |   assert.equal(parsePeriod("暑假"), null);
+L0064 | });
+L0065 | 
+L0066 | test("choosing an experience on a page-level group never rebinds the applicant's own fields", () => {
+L0067 |   const fields = [field("Email Address"), field("Company", { section: "Work Experience 1" }), field("Job Title", { section: "Work Experience 1" })];
+L0068 |   const bound = plan(fields, pageFacts(profile, "en"), [], "en", { page: "experience.internship.1" });
+L0069 |   assert.equal(bound[0].answer, "a@example.com"); assert.equal(bound[0].entityId, "self");
+L0070 |   assert.equal(bound[1].entityId, "experience.internship.1");
+L0071 | });
+L0072 | 
+L0073 | test("a fieldset legend that is the question itself is not block context", () => {
+L0074 |   const [visa] = plan([field("Will you require sponsorship for an employment visa?", { group: "Will you require sponsorship for an employment visa?", section: "Application Questions" })], pageFacts(profile, "en"), [], "en");
+L0075 |   assert.equal(visa.entityId, "self");
+L0076 | });
+L0077 | 
+L0078 | test("explicit English name questions on a Chinese form never receive the Chinese name", () => {
+L0079 |   const items = plan([field("姓名"), field("英文姓名"), field("姓名（拼音）"), field("英文名"), field("姓"), field("名")]);
+L0080 |   assert.deepEqual(answers(items), ["林一", "Yi Lin", "Yi Lin", "Evan", "林", "一"]);
+L0081 |   assert.deepEqual(items.map((item) => item.status), ["ready", "review", "review", "review", "review", "review"]);
+L0082 |   const [chinese] = plan([field("Chinese name")], pageFacts(profile, "en"), [], "en");
+L0083 |   assert.equal(chinese.answer, "林一"); assert.equal(chinese.status, "review");
+L0084 | });
+L0085 | 
+L0086 | test("other-language and derived facts stay out of AI catalogs and draft payloads", () => {
+L0087 |   assert.deepEqual(buildCatalog(zh, [], url, "zh").facts, buildCatalog(factsFromProfile(profile, "zh"), [], url, "zh").facts);
+L0088 |   assert.ok(!zh.some((fact) => fact.derived), "derived facts exist only inside local matching");
+L0089 |   const [intro] = plan([field("自我介绍", { kind: "textarea" })]);
+L0090 |   assert.deepEqual(buildDraftBatch(intro, zh, { title: "t" }, "zh"), buildDraftBatch(intro, factsFromProfile(profile, "zh"), { title: "t" }, "zh"));
+L0091 | });
+L0092 | 
+L0093 | test("memories match reworded or numbered questions, and other job links are only offered", () => {
+L0094 |   const memory = (extra) => ({ id: "m", question: "政治面貌", answer: "共青团员", language: "zh", entityId: "self", scope: "global", scopeVersion: MEMORY_SCOPE_VERSION, confirmed: true, updatedAt: "2026-10-01T00:00:00Z", ...extra });
+L0095 |   assert.equal(plan([field("3、政治面貌")], zh, [memory()])[0].answer, "共青团员");
+L0096 |   assert.equal(plan([field("期望城市")], zh, [memory({ question: "期望工作城市", answer: "深圳" })])[0].answer, "深圳");
+L0097 |   const [offered] = plan([field("政治面貌")], zh, [memory({ scope: "https://other.example/apply?jobId=1" })]);
+L0098 |   assert.equal(offered.answer, ""); assert.equal(offered.selected, false);
+L0099 |   assert.deepEqual(offered.memorySuggestion, { memoryId: "m", memoryVersion: "2026-10-01T00:00:00Z", answer: "共青团员" });
+L0100 |   const elsewhere = { scope: "https://other.example/apply?jobId=1" };
+L0101 |   assert.equal(plan([field("为什么选择我行", { kind: "textarea" })], zh, [memory({ ...elsewhere, question: "为什么选择我行", answer: "因为另一家银行……" })])[0].memorySuggestion, undefined, "long answers usually name another company");
+L0102 |   assert.equal(plan([field("政治面貌")], zh, [memory(elsewhere), memory({ ...elsewhere, id: "n", answer: "群众" })])[0].memorySuggestion, undefined, "conflicting answers are not offered");
+L0103 | });
+L0104 | 
+L0105 | test("degree options accept the common English wording", () => {
+L0106 |   const options = [{ id: "b", text: "Bachelor's Degree" }, { id: "m", text: "Master's Degree" }];
+L0107 |   assert.equal(optionMatch(options, "Master")?.id, "m"); assert.equal(optionMatch(options, "Bachelor")?.id, "b");
+L0108 |   assert.equal(optionMatch([{ id: "x", text: "硕士研究生" }, { id: "y", text: "博士研究生" }], "Master")?.id, "x");
+L0109 | });
+L0110 | 
+L0111 | test("mixed notes never discard a different subject or an unknown qualification", () => {
+L0112 |   const labels = ["邮箱（推荐人，必填）", "电话（公司，必填）", "姓名（推荐人，选填）", "现居住城市（毕业后可接受的城市，选填）"];
+L0113 |   const items = plan(labels.map((label) => field(label)));
+L0114 |   assert.deepEqual(answers(items), ["", "", "", ""]);
+L0115 |   assert.ok(items.every((item) => !item.selected));
+L0116 |   for (const label of labels) assert.ok(cleanQuestion(label).includes("("));
+L0117 |   assert.equal(cleanQuestion("邮箱（必填，500字以内）"), "邮箱");
+L0118 |   assert.equal(plan([field("邮箱（必填，500字以内）")])[0].answer, "a@example.com");
+L0119 |   assert.equal(plan([field("姓名（英文，必填）")])[0].answer, "Yi Lin");
+L0120 | });
+L0121 | 
+L0122 | test("education blocks split by headings count as separate effective blocks", () => {
+L0123 |   const fields = [...block("page", "教育经历 1", ["学校名称", "专业"]), ...block("page", "教育经历 2", ["学校名称", "专业"])];
+L0124 |   const items = plan(fields);
+L0125 |   assert.deepEqual(answers(items), ["示例港岛大学", "会计学", "示例伦敦学院", "会计与金融"]);
+L0126 |   assert.notEqual(items[0].bindingKey, items[2].bindingKey);
+L0127 |   assert.ok(items.every((item) => item.bindingAuto));
+L0128 | });
+L0129 | 
+L0130 | test("an unrecognized existing identity blocks page-order and single-education fallbacks", () => {
+L0131 |   for (const [kind, anchor, secondary, unknown] of [["教育经历", "学校名称", "专业", "第三所大学"], ["实习经历", "公司", "职务", "第三家公司"]]) {
+L0132 |     const fields = block("one", kind, [anchor, secondary]);
+L0133 |     fields[0].value = unknown;
+L0134 |     const items = plan(fields);
+L0135 |     assert.equal(items[0].value, unknown);
+L0136 |     assert.equal(items[1].answer, "");
+L0137 |     assert.ok(items[1].entityId.endsWith(".unknown"));
+L0138 |     assert.equal(items[1].selected, false);
+L0139 |     const two = plan([...fields, ...block("two", kind, [anchor, secondary])]);
+L0140 |     assert.equal(two[1].answer, "");
+L0141 |     assert.ok(two[1].entityId.endsWith(".unknown"));
+L0142 |   }
+L0143 |   const known = block("one", "教育经历", ["学校名称", "专业"]);
+L0144 |   known[0].value = "示例伦敦学院";
+L0145 |   assert.equal(plan(known)[1].answer, "会计与金融", "a known bachelor's school pins a single otherwise-unnamed block");
+L0146 | });
+L0147 | 
+L0148 | test("conflicting, duplicate or degree-incompatible existing identities stay unresolved", () => {
+L0149 |   const education = block("one", "教育经历", ["学校名称", "专业", "毕业时间"]);
+L0150 |   education[0].value = "示例港岛大学"; education[1].value = "会计与金融";
+L0151 |   const internship = block("one", "实习经历", ["公司", "职务", "开始时间"]);
+L0152 |   internship[0].value = "示例运动科技"; internship[1].value = "ESG 实习生";
+L0153 |   for (const fields of [education, internship]) {
+L0154 |     const items = plan(fields);
+L0155 |     assert.equal(items[2].answer, "");
+L0156 |     assert.ok(items[2].entityId.endsWith(".unknown"));
+L0157 |   }
+L0158 |   const incompatible = block("one", "硕士教育", ["学校名称", "专业"]);
+L0159 |   incompatible[0].value = "示例伦敦学院";
+L0160 |   assert.equal(plan(incompatible)[1].answer, "");
+L0161 |   const duplicate = ["a", "b"].flatMap((id) => block(id, "教育经历", ["学校名称", "专业"]));
+L0162 |   duplicate[0].value = duplicate[2].value = "示例港岛大学";
+L0163 |   assert.deepEqual(answers(plan(duplicate)), ["", "", "", ""]);
+L0164 | });
+L0165 | 
+L0166 | test("memory equivalence preserves requested name language and salary qualifications", () => {
+L0167 |   const memory = (question, answer = "20000", extra = {}) => ({ id: "m", question, answer, language: "zh", entityId: "self", scope: "global", confirmed: true, ...extra });
+L0168 |   const pairs = [
+L0169 |     ["英文姓名", "中文姓名"], ["姓名（英文）", "姓名"],
+L0170 |     ["期望月薪", "期望年薪"], ["期望薪资", "期望年薪"],
+L0171 |     ["期望薪资（税前年薪，人民币元）", "期望薪资（税后年薪，人民币元）"],
+L0172 |     ["期望年薪（港币）", "期望年薪（人民币）"], ["期望年薪（万元）", "期望年薪（元）"]
+L0173 |   ];
+L0174 |   for (const [remembered, asked] of pairs) {
+L0175 |     for (const scope of ["global", "https://other.example/job"]) {
+L0176 |       const [item] = plan([field(asked)], [], [memory(remembered, "20000", { scope })]);
+L0177 |       assert.equal(item.answer, "", `${remembered} must not answer ${asked}`);
+L0178 |       assert.equal(item.memorySuggestion, undefined);
+L0179 |     }
+L0180 |   }
+L0181 |   assert.equal(plan([field("期望薪酬")], [], [memory("期望薪资", "面议")])[0].answer, "面议");
+L0182 |   assert.equal(plan([field("期望年薪（税前，人民币元）")], [], [memory("期望年薪（税前，人民币元）")])[0].answer, "20000");
+L0183 |   assert.equal(plan([field("姓名（中文，必填）")], [], [memory("中文姓名", "林一")])[0].answer, "林一");
+L0184 | });
+L0185 | 
+L0186 | test("a generic profile salary cannot invent an annual period or amount unit", () => {
+L0187 |   const source = pageFacts({ commonAnswers: { expectedSalary: { zh: "20000" } } }, "zh");
+L0188 |   assert.equal(plan([field("期望薪资")], source)[0].answer, "20000");
+L0189 |   for (const label of ["期望年薪", "期望月薪", "期望薪资（税前年薪，万元）"]) assert.equal(plan([field(label)], source)[0].answer, "");
+L0190 |   const qualified = pageFacts({ commonAnswers: { expectedSalary: { zh: "240000元/年" } } }, "zh");
+L0191 |   assert.equal(plan([field("期望年薪")], qualified)[0].answer, "240000元/年");
+L0192 | });
+L0193 | 
+L0194 | test("curly degree apostrophes normalize without resolving ambiguous options", () => {
+L0195 |   assert.equal(optionMatch([{ id: "m", text: "Master’s Degree" }], "Master")?.id, "m");
+L0196 |   assert.equal(optionMatch([{ id: "b", text: "Bachelorʼs Degree" }], "Bachelor")?.id, "b");
+L0197 |   assert.equal(optionMatch([{ text: "Master’s Degree" }, { text: "Master's Degree" }], "Master"), null);
+L0198 | });
+L0199 | 
+L0200 | test("two school anchors in one unsplit block never share the single-master fallback", () => {
+L0201 |   const merged = block("same", "教育经历", ["学校名称", "专业", "学校名称", "专业"]);
+L0202 |   const items = plan(merged);
+L0203 |   assert.deepEqual(answers(items), ["", "", "", ""]);
+L0204 |   assert.ok(items.every((item) => item.entityId === "education.unknown" && !item.selected));
+L0205 | });
+L0206 | 
+L0207 | test("an unknown identity pauses other positional blocks but preserves exact anchors and choices", () => {
+L0208 |   const fields = ["a", "b", "c"].flatMap((id) => block(id, "实习经历", ["公司", "职务"]));
+L0209 |   fields[0].value = "资料外的公司";
+L0210 |   assert.deepEqual(answers(plan(fields)), ["", "", "", "", "", ""]);
+L0211 |   fields[4].value = "示例咨询";
+L0212 |   const anchored = plan(fields);
+L0213 |   assert.equal(anchored[5].answer, "ESG 实习生");
+L0214 |   assert.equal(anchored[2].answer, "");
+L0215 |   const selected = plan(fields, zh, [], "zh", { "b#experience": "experience.internship.0" });
+L0216 |   assert.equal(selected[2].answer, "示例运动科技");
+L0217 |   assert.equal(selected[5].answer, "ESG 实习生");
+L0218 |   const education = ["a", "b"].flatMap((id) => block(id, "教育经历", ["学校名称", "专业"]));
+L0219 |   education[0].value = "资料外的学校";
+L0220 |   assert.deepEqual(answers(plan(education)), ["", "", "", ""]);
+L0221 | });
+L0222 | 
+L0223 | test("major and job title check conflicts but never pin another identity", () => {
+L0224 |   const education = ["a", "b"].flatMap((id) => block(id, "教育经历", ["学校名称", "专业"]));
+L0225 |   education[1].value = "会计与金融";
+L0226 |   assert.deepEqual(answers(plan(education)), ["", "", "", ""]);
+L0227 |   const jobs = ["a", "b"].flatMap((id) => block(id, "实习经历", ["公司", "职务"]));
+L0228 |   jobs[1].value = "ESG 实习生";
+L0229 |   assert.deepEqual(answers(plan(jobs)), ["", "", "", ""]);
+L0230 |   const degree = ["a", "b"].flatMap((id) => block(id, "教育经历", ["学校名称", "学历", "专业"]));
+L0231 |   degree[1].value = "本科";
+L0232 |   assert.equal(plan(degree)[0].answer, "示例伦敦学院", "an exact degree value can pin education identity");
+L0233 |   assert.equal(plan(degree)[3].answer, "示例港岛大学");
+L0234 | });
+L0235 | 
+L0236 | test("explicit unknowns leave stable slots and cannot expose an excess internship", () => {
+L0237 |   const fields = ["a", "b", "c"].flatMap((id) => block(id, "实习经历", ["公司", "职务"]));
+L0238 |   const initial = plan(fields);
+L0239 |   assert.deepEqual([initial[0].answer, initial[2].answer, initial[4].answer], ["示例运动科技", "示例咨询", ""]);
+L0240 |   const cleared = plan(fields, zh, [], "zh", { [initial[0].bindingKey]: "experience.unknown" });
+L0241 |   assert.deepEqual([cleared[0].answer, cleared[2].answer, cleared[4].answer], ["", "示例咨询", ""]);
+L0242 |   const both = plan(fields, zh, [], "zh", { [initial[0].bindingKey]: "experience.unknown", [initial[2].bindingKey]: "experience.unknown" });
+L0243 |   assert.deepEqual(answers(both), ["", "", "", "", "", ""]);
+L0244 | });
+L0245 | 
+L0246 | test("explicit reassignment swaps automatic slots but never moves another explicit block", () => {
+L0247 |   const fields = ["a", "b", "c"].flatMap((id) => block(id, "实习经历", ["公司", "职务"]));
+L0248 |   const initial = plan(fields);
+L0249 |   const key = initial[0].bindingKey;
+L0250 |   const swapped = plan(fields, zh, [], "zh", { [key]: "experience.internship.1" });
+L0251 |   assert.deepEqual([swapped[0].answer, swapped[2].answer, swapped[4].answer], ["示例咨询", "示例运动科技", ""]);
+L0252 |   const frozen = plan(fields, zh, [], "zh", { [key]: "experience.internship.1", [initial[2].bindingKey]: "experience.internship.1" });
+L0253 |   assert.deepEqual([frozen[0].entityId, frozen[2].entityId], ["experience.internship.1", "experience.internship.1"], "duplicate explicit choices stay visible for the user to resolve");
+L0254 |   const moved = plan(fields, zh, [], "zh", { [initial[4].bindingKey]: "experience.internship.0" });
+L0255 |   assert.deepEqual([moved[0].answer, moved[2].answer, moved[4].answer], ["", "示例咨询", "示例运动科技"]);
+L0256 | });
+
+========================================================================
+FILE: application-tracker-extension/test/memoryLanguage.test.js
+SHA256: a9ea61a5b3677b35319705e0f3d4de72c6e2b676ea2295760e212db38c1e9112
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { preparePlan, scopeFor, MEMORY_SCOPE_VERSION } from "../src/assistant/planner.js";
+L0004 | import { acceptPairs } from "../src/assistant/aiPairing.js";
+L0005 | 
+L0006 | const url = "https://bank.example/apply?job=one";
+L0007 | const field = (label) => ({ fieldId: "f", groupId: "page", label, labelSource: "label", kind: "text", type: "text",
+L0008 |   supported: true, value: "", options: [], constraints: {}, section: "基本信息", group: "" });
+L0009 | const memory = (question, language, answer, scope = "global") => ({ id: "m", question, language, answer,
+L0010 |   entityId: "self", scope, scopeVersion: MEMORY_SCOPE_VERSION, confirmed: true, updatedAt: 1 });
+L0011 | const plan = (label, memories = [], language = "zh") => preparePlan({ fields: [field(label)], url }, [], memories, language);
+L0012 | const accept = (label, remembered, language, transform = "none") => acceptPairs({ pairs: [{ fieldId: "f", source: "memory",
+L0013 |   factId: null, memoryId: remembered.id, transform }] }, plan(label, [], language), [], [remembered],
+L0014 | { url, language, batchIds: new Set(["f"]) });
+L0015 | 
+L0016 | test("a name question's explicit language cannot override incompatible memory metadata locally", () => {
+L0017 |   for (const [label, language, answer] of [["英文姓名", "zh", "林一"], ["英文姓名", "zh", "Yi Lin"],
+L0018 |     ["姓名拼音", "zh", "Lin Yi"], ["名（英文）", "zh", "Yi"], ["中文姓名", "en", "Yi Lin"], ["中文姓名", "en", "林一"]]) {
+L0019 |     for (const scope of ["global", scopeFor(url), scopeFor("https://other-bank.example/apply?job=two")]) {
+L0020 |       const [item] = plan(label, [memory(label, language, answer, scope)], language);
+L0021 |       assert.equal(item.answer, "", `${label}: incompatible stored language must not supply an answer`);
+L0022 |       assert.equal(item.memorySuggestion, undefined, "the same mismatch must not become a one-click suggestion");
+L0023 |       assert.equal(item.selected, false);
+L0024 |     }
+L0025 |   }
+L0026 | });
+L0027 | 
+L0028 | test("local name memory follows the explicitly requested language across page languages", () => {
+L0029 |   for (const [label, question, storedLanguage, pageLanguage, answer] of [
+L0030 |     ["英文姓名", "英文姓名", "en", "zh", "Yi Lin"],
+L0031 |     ["姓名（英文，必填）", "Full name", "en", "zh", "Yi Lin"],
+L0032 |     ["姓名拼音", "姓名拼音", "en", "zh", "Lin Yi"],
+L0033 |     ["名（英文）", "Given name", "en", "zh", "Yi"],
+L0034 |     ["姓（英文）", "Surname", "en", "zh", "Lin"],
+L0035 |     ["中文姓名", "中文姓名", "zh", "en", "林一"]
+L0036 |   ]) {
+L0037 |     for (const scope of ["global", scopeFor(url)]) {
+L0038 |       const [item] = plan(label, [memory(question, storedLanguage, answer, scope)], pageLanguage);
+L0039 |       assert.equal(item.answer, answer, `${label} on a ${pageLanguage} page`);
+L0040 |       assert.equal(item.memoryId, "m");
+L0041 |     }
+L0042 |     const [otherJob] = plan(label, [memory(question, storedLanguage, answer,
+L0043 |       scopeFor("https://other-bank.example/apply?job=two"))], pageLanguage);
+L0044 |     assert.equal(otherJob.answer, "", "another job's answer is still not inserted");
+L0045 |     assert.equal(otherJob.selected, false);
+L0046 |     assert.equal(otherJob.memorySuggestion?.answer, answer, "the existing explicit-use offer is retained");
+L0047 |   }
+L0048 |   assert.equal(plan("其他技能", [memory("其他技能", "en", "SQL")], "zh")[0].answer, "",
+L0049 |     "the local exception is limited to name fields with an explicit requested language");
+L0050 | });
+L0051 | 
+L0052 | test("ordinary same-language name and non-name memories remain reusable", () => {
+L0053 |   for (const [label, language, answer] of [["姓名", "zh", "林一"], ["Full name", "en", "Yi Lin"],
+L0054 |     ["英文姓名", "en", "Yi Lin"], ["中文姓名", "zh", "林一"], ["其他技能", "zh", "SQL"]]) {
+L0055 |     const [item] = plan(label, [memory(label, language, answer)], language);
+L0056 |     assert.equal(item.answer, answer, label);
+L0057 |     assert.equal(item.memoryId, "m");
+L0058 |   }
+L0059 | });
+L0060 | 
+L0061 | test("AI memory pairing also rejects mismatched stored language despite identical explicit name labels", () => {
+L0062 |   for (const [label, language, answer] of [["英文姓名", "zh", "林一"], ["中文姓名", "en", "Yi Lin"]]) {
+L0063 |     const result = accept(label, memory(label, language, answer), language);
+L0064 |     assert.equal(result.accepted.length, 0, label);
+L0065 |     assert.equal(result.errors.length, 1);
+L0066 |   }
+L0067 | });
+L0068 | 
+L0069 | test("AI retains its same-page-language gate and cannot transform a memory to bypass it", () => {
+L0070 |   for (const [label, language, answer] of [["姓名", "zh", "林一"], ["Full name", "en", "Yi Lin"],
+L0071 |     ["英文姓名", "en", "Yi Lin"], ["其他技能", "zh", "SQL"]]) {
+L0072 |     const result = accept(label, memory(label, language, answer), language);
+L0073 |     assert.equal(result.accepted[0]?.answer, answer, label);
+L0074 |   }
+L0075 |   const EnglishName = memory("英文姓名", "en", "Yi Lin");
+L0076 |   assert.equal(accept("英文姓名", EnglishName, "zh").accepted.length, 0,
+L0077 |     "a cross-page-language memory outside the existing catalog is not newly admitted by this fix");
+L0078 |   assert.equal(accept("First name", memory("Full name", "en", "Yi Lin"), "en", "given_name").accepted.length, 0,
+L0079 |     "memory entries cannot use the fact-only name split operation");
+L0080 | });
+
+========================================================================
+FILE: application-tracker-extension/test/memoryScope.test.js
+SHA256: da953f5146551e58497797514d965f437fa51cda9d22bdc3e704c47cb9e66bbc
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { generalMemoryByDefault, learningLanguage, learningQuestion } from "../src/assistant/memoryScope.js";
+L0004 | import { interpretField, preparePlan, scopeFor, MEMORY_SCOPE_VERSION } from "../src/assistant/planner.js";
+L0005 | 
+L0006 | const field = (label, extra = {}) => ({ fieldId: "f", groupId: "page", label, kind: "text", type: "text",
+L0007 |   supported: true, value: "", options: [], constraints: {}, section: "基本信息", group: "", ...extra });
+L0008 | const learned = (label, extra = {}, bindings = {}) => {
+L0009 |   const question = field(label, extra);
+L0010 |   return { ...question, ...interpretField(question, [question], bindings), answer: "示例答案" };
+L0011 | };
+L0012 | 
+L0013 | test("clear personal facts may default to general memory", () => {
+L0014 |   for (const label of ["姓名", "常用邮箱", "联系电话", "籍贯", "生源地", "现居住城市", "语言能力"]) {
+L0015 |     assert.equal(generalMemoryByDefault(learned(label)), true, label);
+L0016 |   }
+L0017 |   const education = learned("学校名称", { groupId: "edu", section: "本科教育" });
+L0018 |   assert.equal(generalMemoryByDefault(education), true);
+L0019 |   const experience = learned("实习单位", { groupId: "exp", section: "实习经历" }, { "exp#experience": "experience.internship.0" });
+L0020 |   assert.equal(generalMemoryByDefault(experience), true);
+L0021 | });
+L0022 | 
+L0023 | test("job-specific, unknown and sensitive answers stay on the current link by default", () => {
+L0024 |   for (const label of ["申请岗位", "岗位编号", "推荐人", "其他说明", "期望城市", "期望薪资（税前年薪）",
+L0025 |     "期望薪资（港币/月）", "最早到岗日期", "是否需要签证担保", "政治面貌", "性别"]) {
+L0026 |     assert.equal(generalMemoryByDefault(learned(label)), false, label);
+L0027 |   }
+L0028 |   assert.equal(generalMemoryByDefault(learned("实习单位", { section: "实习经历" })), false, "unresolved experience");
+L0029 |   assert.equal(generalMemoryByDefault(learned("电话", { section: "父亲信息" })), false, "another person's fact");
+L0030 | });
+L0031 | 
+L0032 | test("uncertainty and answer form prevent a general default even for known personal facts", () => {
+L0033 |   const personal = learned("常用邮箱");
+L0034 |   for (const change of [{ sensitive: true }, { narrative: true }, { kind: "textarea" }, { ruleConfidence: "low" },
+L0035 |     { ruleConfidence: undefined }, { needsSemanticReview: true }, { answer: " " }, { answer: "a".repeat(61) },
+L0036 |     { entityId: "family.father" }, { intent: "" }]) {
+L0037 |     assert.equal(generalMemoryByDefault({ ...personal, ...change }), false, JSON.stringify(change));
+L0038 |   }
+L0039 |   assert.equal(generalMemoryByDefault(), false);
+L0040 | });
+L0041 | 
+L0042 | test("the default learning scope cannot automatically reuse an application role at another bank", () => {
+L0043 |   const question = field("申请岗位");
+L0044 |   const jobA = "https://bank-a.example/apply?jobId=1";
+L0045 |   const jobB = "https://bank-b.example/apply?jobId=2";
+L0046 |   const item = { ...preparePlan({ fields: [question], url: jobA }, [], [], "zh")[0], answer: "金融科技管培生" };
+L0047 |   const scope = generalMemoryByDefault(item) ? "global" : scopeFor(jobA);
+L0048 |   const memory = { id: "role-a", updatedAt: 1, confirmed: true, question: question.label, answer: item.answer,
+L0049 |     entityId: item.entityId, language: "zh", scope, scopeVersion: MEMORY_SCOPE_VERSION };
+L0050 |   const [otherJob] = preparePlan({ fields: [question], url: jobB }, [], [memory], "zh");
+L0051 |   assert.equal(otherJob.answer, "");
+L0052 |   assert.equal(otherJob.selected, false);
+L0053 |   assert.equal(otherJob.memorySuggestion.answer, item.answer, "the user may still explicitly choose the offered answer");
+L0054 |   const [sameJob] = preparePlan({ fields: [question], url: jobA }, [], [memory], "zh");
+L0055 |   assert.equal(sameJob.answer, item.answer, "reuse on the intended link is retained");
+L0056 | });
+L0057 | 
+L0058 | test("learning an explicitly English name on a Chinese page keeps English metadata", () => {
+L0059 |   const english = { ...learned("英文姓名"), answer: "Yi Lin", language: "zh" };
+L0060 |   assert.equal(learningLanguage(english, "zh"), "en");
+L0061 |   assert.equal(learningLanguage({ ...english, label: "中文姓名", language: "en" }, "en"), "zh");
+L0062 |   assert.equal(learningLanguage({ ...english, label: "Surname", fieldLanguage: "en" }, "zh"), "en");
+L0063 |   assert.equal(learningLanguage({ label: "英文成绩", intent: "", language: "zh", fieldLanguage: "en" }, "en"), "zh", "non-name memories retain their page language");
+L0064 | });
+L0065 | 
+L0066 | test("learning a numeric salary keeps an adjacent website unit in the remembered question", () => {
+L0067 |   const salary = { ...learned("期望薪资"), answer: "30", constraints: { salaryUnit: "万元/年" } };
+L0068 |   assert.equal(learningQuestion(salary), "期望薪资（万元/年）");
+L0069 |   assert.equal(learningQuestion({ ...salary, label: "期望薪资（万元/年）" }), "期望薪资（万元/年）", "an existing unit is not duplicated");
+L0070 |   assert.equal(generalMemoryByDefault(salary), false, "the numeric salary remains scoped to this link by default");
+L0071 | });
+L0072 | 
+L0073 | test("learning never adds a salary unit to an unrelated question or invents a missing unit", () => {
+L0074 |   assert.equal(learningQuestion({ ...learned("联系电话"), constraints: { salaryUnit: "万元/年" } }), "联系电话");
+L0075 |   assert.equal(learningQuestion({ ...learned("期望薪资"), answer: "30" }), "期望薪资");
+L0076 |   assert.equal(learningQuestion(), "");
+L0077 | });
+L0078 | 
+L0079 | test("learning preserves hourly and daily units even when the planner has no salary intent", () => {
+L0080 |   for (const [label, unit] of [["时薪", "元/小时"], ["日薪", "元/天"], ["Hourly pay", "HKD/hour"], ["Daily wage", "元/日"]]) {
+L0081 |     assert.equal(learningQuestion({ label, baseIntent: "", intent: "", answer: "30", constraints: { salaryUnit: unit } }), `${label}（${unit}）`);
+L0082 |   }
+L0083 | });
+L0084 | 
+L0085 | test("a stray salary unit does not turn a non-salary label into a remembered salary question", () => {
+L0086 |   for (const label of ["联系电话", "工资卡号", "日薪补贴发放账号"]) {
+L0087 |     assert.equal(learningQuestion({ label, answer: "30", constraints: { salaryUnit: "元/天" } }), label);
+L0088 |   }
+L0089 |   assert.equal(learningQuestion({ label: "联系电话", baseIntent: "common_answer.expectedSalary", constraints: { salaryUnit: "元/天" } }), "联系电话");
+L0090 | });
+
+========================================================================
+FILE: application-tracker-extension/test/model.test.js
+SHA256: 98a17883d5ba4132ed214a7ea85f501df78b229d0aa5cae95123e619ee32171e
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import {
+L0004 |   createRecord,
+L0005 |   updateRecord,
+L0006 |   validateRecordForSave,
+L0007 |   normalizeImportedRecord,
+L0008 |   getPortalUrl
+L0009 | } from "../src/model.js";
+L0010 | 
+L0011 | test("createRecord fills system fields and initial status history", () => {
+L0012 |   const record = createRecord({
+L0013 |     company: "Acme",
+L0014 |     role: "Analyst",
+L0015 |     base: "",
+L0016 |     portalLink: "https://example.com/job",
+L0017 |     pageTitle: "Analyst - Acme",
+L0018 |     source: "company_portal",
+L0019 |     appliedDate: "2026-06-02",
+L0020 |     status: "applied",
+L0021 |     nextActionDate: "",
+L0022 |     jdText: "",
+L0023 |     notes: ""
+L0024 |   }, "2026-06-02T10:00:00.000Z");
+L0025 | 
+L0026 |   assert.equal(record.company, "Acme");
+L0027 |   assert.equal(record.status, "applied");
+L0028 |   assert.equal(record.statusHistory.length, 1);
+L0029 |   assert.equal(record.statusHistory[0].status, "applied");
+L0030 |   assert.equal(record.statusHistory[0].date, "2026-06-02T10:00:00.000Z");
+L0031 |   assert.ok(record.id.length > 8);
+L0032 |   assert.equal(record.createdAt, "2026-06-02T10:00:00.000Z");
+L0033 |   assert.equal(record.updatedAt, "2026-06-02T10:00:00.000Z");
+L0034 | });
+L0035 | 
+L0036 | test("updateRecord appends status history only when status changes", () => {
+L0037 |   const original = createRecord({
+L0038 |     company: "Acme",
+L0039 |     role: "Analyst",
+L0040 |     base: "",
+L0041 |     portalLink: "https://example.com/job",
+L0042 |     pageTitle: "Analyst - Acme",
+L0043 |     source: "company_portal",
+L0044 |     appliedDate: "2026-06-02",
+L0045 |     status: "applied",
+L0046 |     nextActionDate: "",
+L0047 |     jdText: "",
+L0048 |     notes: ""
+L0049 |   }, "2026-06-02T10:00:00.000Z");
+L0050 | 
+L0051 |   const unchanged = updateRecord(original, { notes: "first note" }, "2026-06-03T10:00:00.000Z");
+L0052 |   assert.equal(unchanged.statusHistory.length, 1);
+L0053 |   assert.equal(unchanged.updatedAt, "2026-06-03T10:00:00.000Z");
+L0054 | 
+L0055 |   const changed = updateRecord(unchanged, { status: "oa" }, "2026-06-04T10:00:00.000Z");
+L0056 |   assert.equal(changed.status, "oa");
+L0057 |   assert.equal(changed.statusHistory.length, 2);
+L0058 |   assert.deepEqual(changed.statusHistory[1], {
+L0059 |     status: "oa",
+L0060 |     date: "2026-06-04T10:00:00.000Z"
+L0061 |   });
+L0062 | });
+L0063 | 
+L0064 | test("validateRecordForSave requires only MVP required-to-save fields", () => {
+L0065 |   const errors = validateRecordForSave({
+L0066 |     company: "",
+L0067 |     role: "",
+L0068 |     portalLink: "",
+L0069 |     source: "",
+L0070 |     appliedDate: "",
+L0071 |     status: ""
+L0072 |   });
+L0073 | 
+L0074 |   assert.deepEqual(errors, {
+L0075 |     company: "请填写公司",
+L0076 |     role: "请填写岗位",
+L0077 |     portalLink: "请填写 candidate portal link",
+L0078 |     source: "请选择投递来源",
+L0079 |     appliedDate: "请选择投递日期",
+L0080 |     status: "请选择当前进度"
+L0081 |   });
+L0082 | });
+L0083 | 
+L0084 | test("normalizeImportedRecord rejects invalid enum values", () => {
+L0085 |   assert.throws(() => normalizeImportedRecord({
+L0086 |     id: "id-1",
+L0087 |     company: "Acme",
+L0088 |     role: "Analyst",
+L0089 |     base: "",
+L0090 |     portalLink: "https://example.com/job",
+L0091 |     pageTitle: "",
+L0092 |     source: "unknown",
+L0093 |     appliedDate: "2026-06-02",
+L0094 |     status: "applied",
+L0095 |     statusHistory: "[]",
+L0096 |     nextActionDate: "",
+L0097 |     jdText: "",
+L0098 |     notes: "",
+L0099 |     createdAt: "2026-06-02T10:00:00.000Z",
+L0100 |     updatedAt: "2026-06-02T10:00:00.000Z"
+L0101 |   }), /Invalid source/);
+L0102 | });
+L0103 | 
+L0104 | test("createRecord accepts CTgoodjobs source", () => {
+L0105 |   const record = createRecord({
+L0106 |     company: "Acme",
+L0107 |     role: "Analyst",
+L0108 |     base: "Hong Kong",
+L0109 |     portalLink: "https://www.ctgoodjobs.hk/job/123",
+L0110 |     pageTitle: "Analyst - Acme",
+L0111 |     source: "ctgoodjobs",
+L0112 |     appliedDate: "2026-06-03",
+L0113 |     status: "applied",
+L0114 |     nextActionDate: "",
+L0115 |     jdText: "",
+L0116 |     notes: ""
+L0117 |   }, "2026-06-03T10:00:00.000Z");
+L0118 | 
+L0119 |   assert.equal(record.source, "ctgoodjobs");
+L0120 | });
+L0121 | 
+L0122 | test("portal references retain plain text and reject executable URL protocols", () => {
+L0123 |   const draft = { company: "示例公司", role: "分析师", portalLink: "微信内推", source: "referral", appliedDate: "2026-10-13", status: "applied" };
+L0124 |   assert.deepEqual(validateRecordForSave(draft), {});
+L0125 |   assert.equal(createRecord(draft).portalLink, "微信内推");
+L0126 |   assert.equal(getPortalUrl("微信内推"), "");
+L0127 |   assert.equal(getPortalUrl("https://example.com/apply"), "https://example.com/apply");
+L0128 |   for (const link of ["javascript:alert(1)", "data:text/html,example", "file:///tmp/example", "https://"]) {
+L0129 |     assert.match(validateRecordForSave({ ...draft, portalLink: link }).portalLink, /http/);
+L0130 |     assert.throws(() => createRecord({ ...draft, portalLink: link }), /http/);
+L0131 |     assert.equal(getPortalUrl(link), "");
+L0132 |   }
+L0133 | });
+
+========================================================================
+FILE: application-tracker-extension/test/mokaJobExtractor.test.js
+SHA256: 20d7d786987dcf007df91759f56c3777529fcd1d930fe848b9f96605e6221c35
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { extractJobInfo } from "../src/jobInfo/extractJobInfo.js";
+L0004 | 
+L0005 | const fields = (signals) => {
+L0006 |   const { company, role, base } = extractJobInfo(signals);
+L0007 |   return { company, role, base };
+L0008 | };
+L0009 | 
+L0010 | test("generic job extraction retains explicit Moka page candidates", () => {
+L0011 |   assert.deepEqual(fields({
+L0012 |     documentTitle: "职位申请",
+L0013 |     siteCandidates: {
+L0014 |       company: ["Acme Capital Limited"],
+L0015 |       role: ["Graduate Analyst"],
+L0016 |       base: ["Hong Kong"]
+L0017 |     }
+L0018 |   }), {
+L0019 |     company: "Acme Capital Limited",
+L0020 |     role: "Graduate Analyst",
+L0021 |     base: "Hong Kong"
+L0022 |   });
+L0023 | });
+L0024 | 
+L0025 | test("generic job extraction derives company from a Moka custom-domain recruitment title", () => {
+L0026 |   assert.deepEqual(fields({
+L0027 |     documentTitle: "申万菱信基金管理有限公司-招聘",
+L0028 |     headings: ["职位申请", "量化研究员"],
+L0029 |     siteCandidates: { base: ["上海市"] }
+L0030 |   }), {
+L0031 |     company: "申万菱信基金管理有限公司",
+L0032 |     role: "量化研究员",
+L0033 |     base: "上海市"
+L0034 |   });
+L0035 | });
+L0036 | 
+L0037 | test("generic job extraction ignores generic Moka headings", () => {
+L0038 |   assert.deepEqual(fields({
+L0039 |     documentTitle: "Moka",
+L0040 |     headings: ["职位详情", "申请职位"]
+L0041 |   }), {
+L0042 |     company: "",
+L0043 |     role: "",
+L0044 |     base: ""
+L0045 |   });
+L0046 | });
+L0047 | 
+L0048 | test("generic job extraction prefers a Moka candidate-center application role over campus navigation", () => {
+L0049 |   assert.deepEqual(fields({
+L0050 |     documentTitle: "中微公司 - 校园招聘",
+L0051 |     siteCandidates: { company: ["中微公司"], role: ["2027届-财务专员（上海）", "校园"] },
+L0052 |     headings: ["投递记录"]
+L0053 |   }), {
+L0054 |     company: "中微公司",
+L0055 |     role: "2027届-财务专员（上海）",
+L0056 |     base: ""
+L0057 |   });
+L0058 | });
+L0059 | 
+L0060 | test("generic job extraction does not turn Moka campus recruitment into a role", () => {
+L0061 |   assert.deepEqual(fields({
+L0062 |     documentTitle: "中微公司 - 校园招聘",
+L0063 |     siteCandidates: { company: ["中微公司"], role: ["校园", "校园招聘"] }
+L0064 |   }), {
+L0065 |     company: "中微公司",
+L0066 |     role: "",
+L0067 |     base: ""
+L0068 |   });
+L0069 | });
+
+========================================================================
+FILE: application-tracker-extension/test/optionMatch.test.js
+SHA256: 4bd41e432b933c828b760f1e358fba5ed2a260ed46ea02f16a209e1f2a9b9083
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { optionMatch } from "../src/assistant/optionMatch.js";
+L0004 | import { OPTION_MATCH_CASES } from "./fixtures/optionMatchCases.js";
+L0005 | import { pageBridge } from "../src/assistant/pageBridge.js";
+L0006 | 
+L0007 | for (const fixture of OPTION_MATCH_CASES) {
+L0008 |   test(`optionMatch: ${fixture.name}`, () => {
+L0009 |     const before = JSON.stringify(fixture.options);
+L0010 |     assert.equal(optionMatch(fixture.options, fixture.value, fixture.context), fixture.expectedIndex < 0 ? null : fixture.options[fixture.expectedIndex]);
+L0011 |     assert.equal(JSON.stringify(fixture.options), before);
+L0012 |   });
+L0013 | }
+L0014 | 
+L0015 | test("optionMatch can be serialized without external variables", () => {
+L0016 |   const copied = Function(`return (${optionMatch.toString()})`)();
+L0017 |   for (const fixture of OPTION_MATCH_CASES) assert.equal(copied(fixture.options, fixture.value, fixture.context), fixture.expectedIndex < 0 ? null : fixture.options[fixture.expectedIndex]);
+L0018 | });
+L0019 | 
+L0020 | test("pageBridge contains the same option matcher and passes all shared cases", () => {
+L0021 |   const source = pageBridge.toString();
+L0022 |   const start = source.indexOf("function optionMatch(");
+L0023 |   assert.ok(start >= 0, "The injected bridge needs its self-contained matcher");
+L0024 |   const ending = /\n[ \t]*return unique\(matches\);[ \t]*\r?\n[ \t]*}/.exec(source.slice(start));
+L0025 |   assert.ok(ending, "The inline matcher must have its final unique-match return");
+L0026 |   const end = start + ending.index + ending[0].length;
+L0027 |   const inlineSource = source.slice(start, end);
+L0028 |   assert.equal(inlineSource.replace(/\s+/g, ""), optionMatch.toString().replace(/\s+/g, ""));
+L0029 |   const inline = Function(`return (${inlineSource})`)();
+L0030 |   for (const fixture of OPTION_MATCH_CASES) assert.equal(inline(fixture.options, fixture.value, fixture.context), fixture.expectedIndex < 0 ? null : fixture.options[fixture.expectedIndex], fixture.name);
+L0031 | });
+
+========================================================================
+FILE: application-tracker-extension/test/panelView.test.js
+SHA256: 19762b2bf297a02fe7fd231edd218c0a85cb641127bfa9dc618f97a7a1438409
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { groupOf, buildPanelView, detectPageLanguage } from "../src/assistant/panelView.js";
+L0004 | const item = (extra = {}) => ({ fieldId: "f", supported: true, value: "", answer: "", entityId: "self", kind: "text", type: "text", labelSource: "label", status: "missing", constraints: {}, ...extra });
+L0005 | test("panel grouping preserves existing website contents before other rules", () => assert.equal(groupOf(item({ value: "saved", supported: false })), "filled"));
+L0006 | test("panel grouping directs unsupported controls to the website", () => assert.equal(groupOf(item({ supported: false })), "web"));
+L0007 | test("panel grouping brings an unsuccessful operation to attention until undone", () => {
+L0008 |   assert.equal(groupOf(item(), { status: "failed" }), "attention");
+L0009 |   assert.equal(groupOf(item(), { status: "failed", undone: true }), "optional");
+L0010 | });
+L0011 | test("panel grouping brings reviews, uncertain labels, invalid answers and unknown subjects to attention", () => {
+L0012 |   for (const extra of [{ status: "review" }, { labelSource: "none" }, { entityId: "education.unknown" }, { type: "email" }]) assert.equal(groupOf(item({ answer: "test", status: "ready", ...extra })), "attention");
+L0013 | });
+L0014 | test("panel grouping collapses reliable fillable answers", () => assert.equal(groupOf(item({ answer: "answer", status: "ready" })), "ready"));
+L0015 | test("panel grouping keeps every unanswered question together, answers needing a glance separate", () => {
+L0016 |   assert.equal(groupOf(item({ constraints: { required: true } })), "optional");

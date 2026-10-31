@@ -1,0 +1,1123 @@
+
+========================================================================
+FILE: application-tracker-extension/src/assistant/recordDraft.js (continued)
+SHA256: fc8ebe94b0745cc25073a4332621d5d7816d4b697837656dd8a0fedcacd974d7
+L0003 | import { findPotentialDuplicate } from "../duplicates.js";
+L0004 | import { sortRecentJobs } from "../jobInfo/extractJobInfo.js";
+L0005 | import { cleanPortalUrl, validateRecordForSave } from "../model.js";
+L0006 | import { detectSourceFromUrl } from "../sourceDetection.js";
+L0007 | 
+L0008 | const text = (value) => typeof value === "string" ? value.trim() : "";
+L0009 | 
+L0010 | export function buildRecordDraft({ url = "", title = "", jobInfo = {}, today = toDateInputValue() } = {}) {
+L0011 |   const info = jobInfo || {};
+L0012 |   const company = text(info.company), role = text(info.role);
+L0013 |   return {
+L0014 |     company, role, base: text(info.base), portalLink: cleanPortalUrl(text(url)), pageTitle: text(title),
+L0015 |     source: detectSourceFromUrl(url), appliedDate: today, status: DEFAULT_STATUS,
+L0016 |     nextActionDate: "", jdText: "", notes: "",
+L0017 |     origin: { company: company ? text(info.source?.company) : "", role: role ? text(info.source?.role) : "" }
+L0018 |   };
+L0019 | }
+L0020 | 
+L0021 | // Candidates are offered for an explicit choice; they never populate a draft.
+L0022 | export function recentJobChoices(recentJobs, hostname) {
+L0023 |   return sortRecentJobs(recentJobs, hostname).filter((job) => text(job.role)).slice(0, 5);
+L0024 | }
+L0025 | 
+L0026 | export function recordStatus(draft, records = []) {
+L0027 |   return { duplicate: findPotentialDuplicate(draft, records), errors: validateRecordForSave(draft) };
+L0028 | }
+
+========================================================================
+FILE: application-tracker-extension/src/assistant/salaryMatch.js
+SHA256: 56e747402972c19487310ec42be9b42c959fdb12e2aa1469b2980abfaeedaf1a
+L0001 | // Salary values are copied only after their declared terms agree. This module
+L0002 | // performs no currency, pay-period or amount-scale conversions.
+L0003 | const normalize = (value) => String(value ?? "").normalize("NFKC").replace(/[‘’ʼ]/g, "'").toLowerCase().replace(/\s+/g, " ").trim();
+L0004 | const NAME = /薪资|薪酬|薪水|工资|年薪|月薪|周薪|日薪|时薪|总包|底薪|\b(?:salary|wages?|compensation)\b/i;
+L0005 | const DIRECT = /^(?:(?:最低|最高|最少|最多|期望|预期|意向|税前|税后|到手|实发)*\s*(?:年薪|月薪|周薪|日薪|时薪|薪资|薪酬|薪水|工资|底薪|总包)(?:要求|期望)?|(?:minimum |maximum |expected |desired |annual |yearly |monthly |weekly |daily |hourly |gross |net |base |basic |total )*(?:salary|wages?|pay|compensation)(?: expectations?| requirements?)?)$/i;
+L0006 | const PERIOD = [["year", /年薪|年收入|每年|按年|\/\s*年|\b(?:annual(?:ly)?|yearly)\b|per\s+(?:year|annum)|\bp\.?\s*a\.?\b/], ["month", /月薪|月收入|每月|按月|\/\s*月|\bmonthly\b|per\s+month|\bp\.?\s*m\.?\b/],
+L0007 |   ["week", /周薪|每周|\/\s*周|\bweekly\b|per\s+week/], ["day", /日薪|每天|每日|\/\s*(?:日|天)|\bdaily\b|per\s+day/], ["hour", /时薪|每小时|\/\s*(?:小时|时)|\bhourly\b|per\s+hour/]];
+L0008 | const CURRENCY = [["CNY", /人民币|(?<![a-z])(?:rmb|cny)(?![a-z])/], ["HKD", /港币|港元|(?<![a-z])hkd(?![a-z])|hk\$/], ["USD", /美元|美金|(?<![a-z])usd(?![a-z])|us\$/],
+L0009 |   ["GBP", /英镑|(?<![a-z])gbp(?![a-z])|£/], ["EUR", /欧元|(?<![a-z])eur(?![a-z])|€/], ["JPY", /日元|(?<![a-z])jpy(?![a-z])/], ["AUD", /澳元|澳币|(?<![a-z])aud(?![a-z])/],
+L0010 |   ["CAD", /加元|加拿大元|(?<![a-z])cad(?![a-z])/], ["SGD", /新加坡元|新币|(?<![a-z])sgd(?![a-z])/]];
+L0011 | const DISPLAY = { year: "年薪", month: "月薪", week: "周薪", day: "日薪", hour: "时薪", gross: "税前", net: "税后", "1": "元/基本金额单位", "1000": "千", "10000": "万", total: "总包", base: "底薪", included: "含奖金", excluded: "不含奖金", additional: "另加奖金", min: "最低", max: "最高" };
+L0012 | const DIMENSION = { period: "薪资周期", tax: "税前或税后口径", currency: "币种", scale: "金额单位", component: "总包或底薪口径", bonus: "奖金口径", payments: "一年几薪", bound: "最低或最高口径" };
+L0013 | const NEGOTIABLE = /^(?:面议|negotiable)$/i;
+L0014 | const matches = (text, rules) => rules.filter(([, pattern]) => pattern.test(text)).map(([key]) => key);
+L0015 | const unitText = (field) => typeof field?.constraints?.salaryUnit === "string" ? field.constraints.salaryUnit : "";
+L0016 | export function isSalaryField(field) {
+L0017 |   const label = normalize(field?.label);
+L0018 |   if (/工资卡|薪资卡|薪酬卡|发放(?:账户|账号)|(?:salary|payroll)\s+(?:bank\s+)?(?:account|card)|银行卡/.test(label)) return false;
+L0019 |   if (/^(?:(?:您|你)?(?:是否|能否|有无)|(?:do|does|did|is|are|can|will|would)\b|how\s+(?:do|does)\b)/.test(label) && !isDirectSalaryQuestion(label)) return false;
+L0020 |   return NAME.test(label) || /\bpay\b/.test(label) && isDirectSalaryQuestion(label) || Boolean(unitText(field).trim());
+L0021 | }
+L0022 | 
+L0023 | function terms(value) {
+L0024 |   const text = normalize(value);
+L0025 |   const currency = matches(text, CURRENCY);
+L0026 |   // A bare 元, $ or ¥ is never promoted to a country-specific currency.
+L0027 |   if (/\$/.test(text) && !currency.some((code) => ["USD", "HKD", "AUD", "CAD", "SGD"].includes(code))) currency.push("$-unspecified");
+L0028 |   if (/[¥￥]/.test(text) && !currency.some((code) => ["CNY", "JPY"].includes(code))) currency.push("¥-unspecified");
+L0029 |   if (!currency.length && /元/.test(text)) currency.push("yuan-unspecified");
+L0030 |   const scale = [];
+L0031 |   if (/万|(?<![a-z])w(?![a-z])/.test(text)) scale.push("10000");
+L0032 |   if (/千|(?<![a-z])k(?![a-z])/.test(text)) scale.push("1000");
+L0033 |   if (!scale.length && (/元|币/.test(text) || currency.length)) scale.push("1");
+L0034 |   const negativeBonus = /不含奖金|不包含奖金|不包括奖金|excluding\s+bonus|without\s+bonus|bonus\s+excluded/g;
+L0035 |   const withoutNegativeBonus = text.replace(negativeBonus, "");
+L0036 |   const payments = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(?:薪|个月(?:工资|薪资|薪水)|[- ]?months?\s+(?:salary|pay)|\s+salaries)/g)].map((match) => String(Number(match[1])));
+L0037 |   return {
+L0038 |     period: matches(text, PERIOD), tax: matches(text, [["gross", /税前|\bgross\b|before\s+tax|pre.tax/], ["net", /税后|到手|实发|\bnet\b|after\s+tax|post.tax/]]), currency, scale,
+L0039 |     component: matches(text, [["total", /总包|总薪酬|总收入|total\s+(?:compensation|package|pay)|\bctc\b/], ["base", /底薪|基本工资|基本薪资|\bbase\b|\bbasic\b|base\s+(?:salary|pay)|basic\s+salary/]]),
+L0040 |     bonus: [...(/不含奖金|不包含奖金|不包括奖金|excluding\s+bonus|without\s+bonus|bonus\s+excluded/.test(text) ? ["excluded"] : []), ...matches(withoutNegativeBonus, [["included", /含奖金|包含奖金|奖金在内|including\s+bonus|incl\.?\s+bonus|bonus\s+included/], ["additional", /另加奖金|另有奖金|加奖金|plus\s+bonus/]])],
+L0041 |     payments, bound: matches(text, [["min", /最低|最少|下限|起薪|不低于|\b(?:minimum|min)\b|at\s+least/], ["max", /最高|最多|上限|不超过|\b(?:maximum|max)\b|at\s+most/]])
+L0042 |   };
+L0043 | }
+L0044 | function mergedTerms(...values) {
+L0045 |   const combined = {};
+L0046 |   for (const value of values) for (const [key, entries] of Object.entries(terms(value))) combined[key] = [...new Set([...(combined[key] || []), ...entries])];
+L0047 |   return combined;
+L0048 | }
+L0049 | const fieldTerms = (field) => mergedTerms(field?.label, unitText(field));
+L0050 | const only = (terms, key) => terms[key]?.length === 1 ? terms[key][0] : "";
+L0051 | const conflict = (terms) => Object.entries(terms).find(([, values]) => values.length > 1)?.[0];
+L0052 | const reject = (reason) => ({ ok: false, answer: "", reason });
+L0053 | function conflictReason(terms, source) {
+L0054 |   const dimension = conflict(terms);
+L0055 |   return dimension ? `${source}里的${DIMENSION[dimension]}有冲突，请先明确口径` : "";
+L0056 | }
+L0057 | function different(dimension, wanted, provided) {
+L0058 |   if (!provided) return dimension === "period" ? "资料里的薪资没写是年薪、月薪、周薪、日薪还是时薪" : `资料里的薪资没写${DIMENSION[dimension]}`;
+L0059 |   if (/unspecified$/.test(wanted) || /unspecified$/.test(provided)) return "币种符号没有明确币种，不能推定为人民币、港币或美元";
+L0060 |   return `网页要求${DISPLAY[wanted] || wanted}，资料是${DISPLAY[provided] || provided}；本次不换算${DIMENSION[dimension]}`;
+L0061 | }
+L0062 | function questionAgreement(asked, provided) {
+L0063 |   for (const dimension of Object.keys(asked)) {
+L0064 |     const wanted = only(asked, dimension), source = only(provided, dimension);
+L0065 |     if (wanted && source && wanted !== source) return different(dimension, wanted, source);
+L0066 |     // These qualifiers change the question itself, not merely its unit. Missing
+L0067 |     // them on either side cannot establish equivalent salary questions.
+L0068 |     if (["component", "bonus", "payments", "bound"].includes(dimension) && wanted !== source) return wanted ? `资料里的薪资没写${DIMENSION[dimension]}` : `网页未注明${DIMENSION[dimension]}，不能复用这条有该限定的答案`;
+L0069 |   }
+L0070 |   return "";
+L0071 | }
+L0072 | export function salaryQuestionsCompatible(field, sourceQuestion = "", sourceSalaryUnit = "") {
+L0073 |   const asked = fieldTerms(field), source = mergedTerms(sourceQuestion, sourceSalaryUnit);
+L0074 |   const reason = conflictReason(asked, "网页") || conflictReason(source, "原问题") || questionAgreement(asked, source);
+L0075 |   return reason ? reject(reason) : { ok: true, answer: "", reason: "" };
+L0076 | }
+L0077 | 
+L0078 | // Strictly recognize salary titles without deleting their qualifiers from the
+L0079 | // actual question. Unknown subjects/conditions in notes remain unrecognized.
+L0080 | export function isDirectSalaryQuestion(label) {
+L0081 |   let text = normalize(label).replace(/\b(hk|us)\$/g, (_, country) => country === "hk" ? "hkd" : "usd").replace(/^[*\s]+|[?？:*\s]+$/g, "").replace(/^\d{1,2}\s*[.、)]\s*/, "");
+L0082 |   if (text === "pay") return false;
+L0083 |   text = text.replace(/\(([^()]*)\)/g, (whole, note) => {
+L0084 |     const residue = note.replace(/\d+(?:\.\d+)?\s*(?:薪|个月(?:工资|薪资|薪水)|[- ]?months?\s+(?:salary|pay)|\s+salaries)/g, "").replace(/人民币|港币|港元|美元|美金|英镑|欧元|日元|澳元|澳币|加元|新加坡元|新币|税前|税后|到手|实发|年薪|年收入|月薪|月收入|周薪|日薪|时薪|每年|每月|每周|每天|每日|每小时|小时|总包|底薪|含奖金|不含奖金|另加奖金|单位|金额|按|元|币|万|千|年|月|周|日|天|薪/g, "")
+L0085 |       .replace(/\b(?:rmb|cny|hkd|usd|gbp|eur|jpy|aud|cad|sgd|gross|net|annual|annually|yearly|monthly|weekly|daily|hourly|per|annum|year|month|week|day|hour|before|after|pre|post|tax|base|basic|salary|pay|total|compensation|package|including|excluding|without|plus|incl|bonus|included|excluded|minimum|maximum|min|max|k|w)\b/g, "")
+L0086 |       .replace(/[\s,，;；:：/.$¥￥£€+-]/g, "");
+L0087 |     return residue ? whole : "";
+L0088 |   }).trim();
+L0089 |   return DIRECT.test(text);
+L0090 | }
+L0091 | 
+L0092 | function oneAmount(value) {
+L0093 |   const text = normalize(value).replace(/\d+(?:\.\d+)?\s*(?:薪|个月(?:工资|薪资|薪水)|[- ]?months?\s+(?:salary|pay)|\s+salaries)/g, "");
+L0094 |   const amounts = [...text.matchAll(/(?<![\d.,])[-+]?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![\d.,])/g)];
+L0095 |   if (amounts.length !== 1 || !Number.isFinite(Number(amounts[0][0].replace(/,/g, ""))) || Number(amounts[0][0].replace(/,/g, "")) < 0) return null;
+L0096 |   const amount = amounts[0];
+L0097 |   let residue = text.slice(0, amount.index) + " " + text.slice(amount.index + amount[0].length);
+L0098 |   residue = residue.replace(/(?:hk|us)\$/g, "").replace(/不包含奖金|不包括奖金|不含奖金|包含奖金|含奖金|另加奖金|另有奖金|加奖金|总薪酬|总收入|总包|基本工资|基本薪资|底薪|人民币|新加坡元|港币|港元|美元|美金|英镑|欧元|日元|澳元|澳币|加拿大元|加元|新币|税前|税后|到手|实发|最低|最高|最少|最多|下限|上限|不低于|不超过|起薪|期望|预期|意向|薪资|薪酬|薪水|工资|年收入|月收入|年薪|月薪|周薪|日薪|时薪|每小时|每年|每月|每周|每天|每日|小时|单位|金额|按|元|币|万|千|年|月|周|日|天/g, "")
+L0099 |     .replace(/(?<![a-z])(?:rmb|cny|hkd|usd|gbp|eur|jpy|aud|cad|sgd)(?![a-z])/g, "")
+L0100 |     .replace(/\b(?:expected|desired|salary|salaries|wage|wages|pay|compensation|expectation|expectations|gross|net|before|after|tax|pre|post|annual|annually|yearly|monthly|weekly|daily|hourly|per|annum|year|month|week|day|hour|minimum|maximum|min|max|at|least|most|base|basic|total|package|ctc|including|excluding|without|with|plus|bonus|included|excluded|k|w)\b/g, "")
+L0101 |     .replace(/(?<![a-z])[kw](?![a-z])/g, "").replace(/[\s()（）,，;；:：/.$¥￥£€+-]/g, "");
+L0102 |   return residue ? null : String(Number(amount[0].replace(/,/g, "")));
+L0103 | }
+L0104 | 
+L0105 | export function salaryAnswerFor(field, value, { question = "", salaryUnit = "" } = {}) {
+L0106 |   if (typeof value !== "string" || !value.trim()) return reject("薪资资料没有可用答案");
+L0107 |   const text = value.normalize("NFKC").trim();
+L0108 |   const numeric = field?.type === "number";
+L0109 |   const plainText = !numeric && !["select", "custom-select", "radio", "choice", "checkboxes", "cascader", "date"].includes(field?.kind);
+L0110 |   if (NEGOTIABLE.test(text)) return plainText ? { ok: true, answer: text, reason: "面议答案仍需核对" } : reject(numeric ? "数字输入框不能填写面议或 Negotiable" : "此控件需使用网页选项，不能直接填写面议");
+L0111 |   const asked = fieldTerms(field), source = mergedTerms(question, salaryUnit, value);
+L0112 |   let reason = conflictReason(asked, "网页") || conflictReason(source, "资料") || questionAgreement(asked, source);
+L0113 |   if (reason) return reject(reason);
+L0114 |   for (const dimension of ["period", "tax", "scale", "currency"]) {
+L0115 |     const wanted = only(asked, dimension), provided = only(source, dimension);
+L0116 |     if (wanted && wanted !== provided) return reject(different(dimension, wanted, provided));
+L0117 |   }
+L0118 |   if (!/\d/.test(text)) return reject("薪资答案不是可核对的金额或确切的面议答案");
+L0119 |   if (!numeric) return { ok: true, answer: text, reason: "薪资口径已核对，仍请确认答案" };
+L0120 |   if (!only(asked, "period")) return reject("网页未注明薪资周期，不能去掉资料里的单位只填数字");
+L0121 |   if (!only(asked, "scale")) return reject("网页未注明金额单位，不能把千、万或 k/W 当成元");
+L0122 |   if (only(source, "currency") && !only(asked, "currency")) return reject("网页未注明币种，不能去掉资料里的币种只填数字");
+L0123 |   if (/^[\$¥]-unspecified$/.test(only(source, "currency")) || /^[\$¥]-unspecified$/.test(only(asked, "currency"))) return reject("币种符号没有明确币种，不能推定后只填数字");
+L0124 |   const answer = oneAmount(text);
+L0125 |   if (answer === null) return reject("数字输入框需要单个可解析金额；区间、多个金额或未知单位不能只取一个数字");
+L0126 |   return { ok: true, answer, reason: "相同薪资口径，仅去掉明确单位；仍请核对" };
+L0127 | }
+
+========================================================================
+FILE: application-tracker-extension/src/assistant/session.js
+SHA256: d70118ded1cc8d51051ce799f130c9d46ea58c55e3cc92764a02edece49ab6d7
+L0001 | import { pageBridge } from "./pageBridge.js";
+L0002 | 
+L0003 | const BRIDGE_FAILURES = ["BRIDGE_NO_RESULT", "BRIDGE_EXCEPTION", "BRIDGE_BUSY", "SNAPSHOT_STALE"];
+L0004 | function mainScanError(reason, tab, tabId) {
+L0005 |   // Chrome injection failures can contain complete URLs. Keep only a stable
+L0006 |   // category and the site's origin; never surface raw errors or route tokens.
+L0007 |   const message = String(reason?.message || "");
+L0008 |   let code = reason?.code || "PAGE_SCAN_FAILED";
+L0009 |   if (/cannot access (?:contents|this frame|page)|manifest must request permission|missing host permission|not allowed to access/i.test(message)) code = "PAGE_ACCESS_REQUIRED";
+L0010 |   else if (/no (?:tab|frame) with id|frame .*removed|tab (?:was |is )?closed|document .*unloaded/i.test(message)) code = "PAGE_CHANGED";
+L0011 |   if (!["PAGE_ACCESS_REQUIRED", "PAGE_CHANGED", "PAGE_DOCUMENT_UNAVAILABLE", ...BRIDGE_FAILURES].includes(code)) code = "PAGE_SCAN_FAILED";
+L0012 |   const stages = { init: "初始化", discover: "控件收集", describe: "字段描述" };
+L0013 |   const names = ["Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError", "SecurityError", "InvalidStateError", "NotSupportedError", "DataCloneError", "AbortError"];
+L0014 |   const detail = reason?.diagnostic;
+L0015 |   const stage = Object.hasOwn(stages, detail?.stage) ? detail.stage : "unknown";
+L0016 |   const errorName = names.includes(detail?.errorName) ? detail.errorName : "Error";
+L0017 |   const environment = detail?.secureContext === true ? "安全页面" : detail?.secureContext === false ? "非安全页面" : "未知环境";
+L0018 |   const descriptions = {
+L0019 |     PAGE_ACCESS_REQUIRED: "尚未获得此站点的读取权限。请点击下方“允许读取此站点”，或回到该页面点击浏览器工具栏里的插件图标后重试。",
+L0020 |     PAGE_CHANGED: "读取时页面或标签页已变化，请等待页面加载完成后重新识别。",
+L0021 |     PAGE_DOCUMENT_UNAVAILABLE: "Chrome 未返回页面文档标识，请更新浏览器并重新加载扩展后重试。",
+L0022 |     BRIDGE_NO_RESULT: "页面扫描没有返回结果，请重新识别；若仍失败，请反馈错误码 BRIDGE_NO_RESULT。",
+L0023 |     BRIDGE_EXCEPTION: `页面扫描未能完成（${stages[stage] || "未知阶段"} / ${errorName} / ${environment}），请反馈错误码 BRIDGE_EXCEPTION。`,
+L0024 |     BRIDGE_BUSY: "页面正在填写，请稍后重新识别或检查变化。",
+L0025 |     SNAPSHOT_STALE: "页面快照已过期，请重新识别。",
+L0026 |     PAGE_SCAN_FAILED: "页面扫描未能完成，请重新识别；若仍失败，请反馈错误码 PAGE_SCAN_FAILED。"
+L0027 |   };
+L0028 |   const error = new Error(descriptions[code]);
+L0029 |   Object.assign(error, { code, tabId, pageUrl: tab.url, origin: new URL(tab.url).origin, title: tab.title || "当前申请页面" });
+L0030 |   if (code === "BRIDGE_EXCEPTION") error.diagnostic = { stage, errorName, secureContext: typeof detail?.secureContext === "boolean" ? detail.secureContext : null };
+L0031 |   return error;
+L0032 | }
+L0033 | function bridgeValue(injection, tab, tabId) {
+L0034 |   const value = injection?.result;
+L0035 |   if (!value) throw mainScanError({ code: "BRIDGE_NO_RESULT" }, tab, tabId);
+L0036 |   if (["failed", "skipped"].includes(value.status) && BRIDGE_FAILURES.includes(value.code)) throw mainScanError({ code: value.code, diagnostic: value }, tab, tabId);
+L0037 |   return value;
+L0038 | }
+L0039 | 
+L0040 | export async function scanPage(tabId) {
+L0041 |   const tab = await chrome.tabs.get(tabId);
+L0042 |   if (!/^https?:\/\//.test(tab.url || "")) throw new Error("请先打开普通网站的申请页面");
+L0043 |   let frames;
+L0044 |   let enumerationFailed = false;
+L0045 |   try { frames = await chrome.webNavigation.getAllFrames({ tabId }); } catch { enumerationFailed = true; }
+L0046 |   frames = frames?.length ? frames : [{ frameId: 0, url: tab.url }];
+L0047 |   const results = await Promise.allSettled(frames.map(async (frame) => {
+L0048 |     const [result] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frame.frameId] }, func: pageBridge, args: [{ action: "scan" }] });
+L0049 |     if (!result?.documentId) throw Object.assign(new Error("Missing document identity"), { code: "PAGE_DOCUMENT_UNAVAILABLE" });
+L0050 |     const value = bridgeValue(result, tab, tabId);
+L0051 |     if (!Array.isArray(value.fields)) throw new Error("Invalid scan result");
+L0052 |     return { ...value, frameId: frame.frameId, documentId: result.documentId };
+L0053 |   }));
+L0054 |   const scanned = results.filter((r) => r.status === "fulfilled").map((r) => r.value);
+L0055 |   const main = scanned.find((r) => r.frameId === 0);
+L0056 |   if (!main) throw mainScanError(results[frames.findIndex((frame) => frame.frameId === 0)]?.reason, tab, tabId);
+L0057 |   const failedFrames = frames.flatMap((frame, index) => {
+L0058 |     if (results[index].status !== "rejected") return [];
+L0059 |     let origin = "";
+L0060 |     try { const url = new URL(frame.url); if (/^https?:$/.test(url.protocol)) origin = url.origin; } catch { /* Non-web frames cannot request a host permission. */ }
+L0061 |     return [{ frameId: frame.frameId, origin, reason: "此页面区域无法读取，请检查访问权限或刷新网页" }];
+L0062 |   });
+L0063 |   const snapshot = { id: crypto.randomUUID(), tabId, url: tab.url, title: tab.title || main.title, frames: scanned, failedFrames, pageType: main.pageType, jobText: scanned.map((r) => r.jobText).filter(Boolean).join("\n"), fields: [], coverage: { scanned: scanned.length, total: frames.length, failed: failedFrames.length, unknown: enumerationFailed } };
+L0064 |   snapshot.fields = scanned.flatMap((frame) => frame.fields.map((field) => ({ ...field, localFieldId: field.fieldId, fieldId: `${frame.documentId}:${field.fieldId}`, groupId: `${frame.documentId}:${field.groupId}`, frameId: frame.frameId, documentId: frame.documentId })));
+L0065 |   if (scanned.some((r) => r.pageType === "application")) snapshot.pageType = "application";
+L0066 |   else if (scanned.some((r) => r.pageType === "form") && snapshot.pageType !== "login") snapshot.pageType = "form";
+L0067 |   return snapshot;
+L0068 | }
+L0069 | export async function checkTarget(snapshot) {
+L0070 |   const tab = await chrome.tabs.get(snapshot.tabId);
+L0071 |   if (tab.url !== snapshot.url) throw new Error("目标页面已跳转，请重新识别");
+L0072 |   const main = snapshot.frames.find((f) => f.frameId === 0);
+L0073 |   const [result] = await chrome.scripting.executeScript({ target: { tabId: snapshot.tabId, documentIds: [main.documentId] }, func: pageBridge, args: [{ action: "ping" }] });
+L0074 |   const value = bridgeValue(result, tab, snapshot.tabId);
+L0075 |   if (value.token !== main.token || value.scanId !== main.scanId) throw new Error("页面快照已过期，请重新识别");
+L0076 |   return tab;
+L0077 | }
+L0078 | export async function fieldAction(snapshot, item, action, extra = {}) {
+L0079 |   await checkTarget(snapshot);
+L0080 |   const frame = snapshot.frames.find((f) => f.documentId === item.documentId);
+L0081 |   if (!frame) throw new Error("无法找到原字段所在页面");
+L0082 |   const [result] = await chrome.scripting.executeScript({ target: { tabId: snapshot.tabId, documentIds: [frame.documentId] }, func: pageBridge, args: [{ action, token: frame.token, scanId: frame.scanId, url: frame.url, fieldId: item.localFieldId, ...extra }] });
+L0083 |   return bridgeValue(result, { url: snapshot.url, title: snapshot.title }, snapshot.tabId);
+L0084 | }
+L0085 | export async function inspectOptions(snapshot, item, extra = {}) {
+L0086 |   const result = await fieldAction(snapshot, item, "inspect-options", extra);
+L0087 |   if (result.status !== "inspected") return result;
+L0088 |   const field = { ...result.field, localFieldId: item.localFieldId, fieldId: item.fieldId,
+L0089 |     groupId: `${item.documentId}:${result.field.groupId}`, frameId: item.frameId, documentId: item.documentId };
+L0090 |   const index = snapshot.fields.findIndex((candidate) => candidate.fieldId === item.fieldId);
+L0091 |   if (index !== -1) snapshot.fields[index] = field;
+L0092 |   return { ...result, field };
+L0093 | }
+L0094 | export async function pageChanges(snapshot) {
+L0095 |   const results = await Promise.allSettled(snapshot.frames.map(async (frame) => {
+L0096 |     const [result] = await chrome.scripting.executeScript({ target: { tabId: snapshot.tabId, documentIds: [frame.documentId] }, func: pageBridge, args: [{ action: "changes", token: frame.token, scanId: frame.scanId, url: frame.url }] });
+L0097 |     const value = bridgeValue(result, { url: snapshot.url, title: snapshot.title }, snapshot.tabId);
+L0098 |     if (!Number.isInteger(value.added) || value.added < 0 || !Array.isArray(value.changed) || !value.changed.every((id) => typeof id === "string")) throw mainScanError({}, { url: snapshot.url, title: snapshot.title }, snapshot.tabId);
+L0099 |     return { added: value.added, changed: value.changed.map((id) => `${frame.documentId}:${id}`) };
+L0100 |   }));
+L0101 |   const diagnosed = results.find((result) => result.status === "rejected" && (BRIDGE_FAILURES.includes(result.reason?.code) || result.reason?.code === "PAGE_SCAN_FAILED"));
+L0102 |   if (diagnosed) throw diagnosed.reason;
+L0103 |   if (results.some((r) => r.status === "rejected")) throw new Error("部分页面已变化或无法访问，请重新识别");
+L0104 |   return { added: results.reduce((n, r) => n + r.value.added, 0), changed: results.flatMap((r) => r.value.changed) };
+L0105 | }
+
+========================================================================
+FILE: application-tracker-extension/src/assistant/store.js
+SHA256: c9a59987fb447eb1a3234dc191c78ca738ade9c1e7844b20de35417496d56237
+L0001 | import { requestStorageMutation } from "../storageClient.js";
+L0002 | import { MEMORY_KEY } from "../storageKeys.js";
+L0003 | 
+L0004 | export { MEMORY_KEY };
+L0005 | const keyFor = (windowId) => `applicationTracker.assistant.session.${windowId}`;
+L0006 | export async function getMemories() {
+L0007 |   const data = await chrome.storage.local.get(MEMORY_KEY);
+L0008 |   if (Array.isArray(data[MEMORY_KEY])) return data[MEMORY_KEY];
+L0009 |   return requestStorageMutation({ operation: "memory.ensure" });
+L0010 | }
+L0011 | export async function saveMemory(draft, expected) {
+L0012 |   return requestStorageMutation({ operation: "memory.save", draft, expected });
+L0013 | }
+L0014 | export async function deleteMemory(id) {
+L0015 |   return requestStorageMutation({ operation: "memory.delete", id });
+L0016 | }
+L0017 | export async function saveSession(windowId, session) {
+L0018 |   await chrome.storage.session.set({ [keyFor(windowId)]: session });
+L0019 | }
+L0020 | export async function loadSession(windowId) {
+L0021 |   const data = await chrome.storage.session.get(keyFor(windowId));
+L0022 |   return data[keyFor(windowId)] || null;
+L0023 | }
+
+========================================================================
+FILE: application-tracker-extension/src/sidepanel/assistant.css
+SHA256: 4754216349ffecd385769a43c81bfd02ed3c69ca5bccaa9e27a3e95dfacaa78d
+L0001 | *{box-sizing:border-box}body{margin:0;background:#f5f6f2;color:#23392f;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}button,input,textarea,select{font:inherit}button{cursor:pointer;border:1px solid #cad5cd;border-radius:7px;padding:6px 10px;background:#fff;color:#29473b}button:disabled{opacity:.5;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #98be72;outline-offset:2px}.primary{background:#245b48;border-color:#245b48;color:#fff;font-weight:650}.bar{position:sticky;top:0;z-index:2;height:56px;padding:8px 12px;background:#e8eee4;border-bottom:1px solid #d5dfcf;display:flex;align-items:center;gap:8px}.page{min-width:0;flex:1}.page strong,.page span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.page strong{font-size:13px}.page span{font-size:10px;color:#687769}#barActions{display:flex;gap:5px;align-items:center;flex:none}#barActions button,#language{padding:4px;font-size:11px}#language{max-width:72px}#menu{position:fixed;right:10px;top:53px;z-index:3;min-width:160px;padding:8px;background:#fff;box-shadow:0 4px 16px #23392f22;border:1px solid #dce2d7;border-radius:8px}#menu a,#menu button{display:block;width:100%;padding:7px;text-align:left;font-size:13px;border:0;text-decoration:none}a{color:#245b48}main{padding:12px 12px 140px;max-width:760px;margin:auto}h2{font-size:15px;margin:0}h3{font-size:12px;margin:5px 0;color:#687769}p{margin:6px 0}.hint{font-size:12px;color:#697569}.text-button{background:transparent;border:0;padding:2px 0;font-size:12px;color:#42664e}.notice{padding:8px 10px;background:#edf0e8;border-left:3px solid #759d62;border-radius:3px;font-size:12px;overflow-wrap:anywhere}#start>.primary{width:100%;padding:12px;margin:12px 0}.counts{display:flex;justify-content:space-between;padding:10px 2px;font-size:13px}.counts strong{font-size:17px}select{max-width:100%;padding:5px 8px;border:1px solid #ccd6cc;border-radius:6px;background:white;color:inherit}.group{margin:12px 0;border-top:1px solid #dce2d7}.group-header{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 0 5px}.group-header>.group-toggle{flex:1;text-align:left;font-weight:600;border:0;background:transparent;padding:0}.group-summary{font-size:11px;color:#697569;margin:0 0 8px}.binding{margin:4px 0 8px}.binding summary{font-size:12px;color:#42664e;cursor:pointer}.binding select{font-size:12px;width:100%;margin:5px 0}#selectionTools{display:flex;gap:8px;flex-wrap:wrap}.question{padding:10px 0;border-bottom:1px solid #e2e6dd}.question-head{display:flex;align-items:center;gap:7px}.question-head input{accent-color:#245b48;margin:0}.question-head label{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere;cursor:pointer}.question-head button{padding:2px 4px;font-size:11px;flex:none}.status,.badge{font-size:10px;color:#8f6523;flex:none}.answer{width:100%;padding:6px 8px;margin-top:6px;border:1px solid #d3ddd0;border-radius:6px;min-height:34px;background:#fff;color:#23392f;resize:vertical}.source{display:none;font-size:11px;color:#71806e;margin:4px 0;overflow-wrap:anywhere}.show-source .source{display:block}[data-error]:not(:empty){display:block;color:#9b4f38}.question.needs-review .answer{border-color:#c7a25b}#results{margin:10px 0 16px}.result-strip{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid #dce2d7}.result-strip strong{flex:1;font-size:12px}.result-row{border-bottom:1px solid #dce2d7;padding:7px 0;font-size:12px}.result-row button{font-size:11px;padding:2px 5px}.result-row p{margin:3px 0}.result-row.success{color:#687769}#resultDone{margin:8px 0}#resultDone summary{cursor:pointer;font-size:12px;color:#42664e}#saveResults{margin:8px 0;font-size:12px}.memory-preview{padding:10px;border:1px solid #dce2d7;border-radius:8px;margin:10px 0;background:white}.memory-preview textarea{width:100%;margin:8px 0}.memory-preview select{font-size:12px}footer{position:fixed;bottom:0;left:0;right:0;z-index:2;padding:10px 12px;background:#f5f6f2f5;border-top:1px solid #d8e0d2;backdrop-filter:blur(10px);display:flex;flex-wrap:wrap;gap:6px}footer .primary{flex:1}footer p{width:100%;margin:0;font-size:11px}#showAll{margin:6px 0 12px}[hidden]{display:none!important}@media(max-width:330px){main{padding-left:10px;padding-right:10px}.bar{padding:8px}.page span{max-width:70px}#barActions{gap:3px}#barActions button,#language{padding:3px}}
+L0002 | .group-header h2{flex:1;margin:0;font-size:14px}.group-toggle{font:inherit;font-weight:600;border:0;background:transparent;padding:0;text-align:left}.source-open .source{display:block}[data-source-toggle]{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-align:left}.subgroup{margin:4px 0}.subgroup-header{font-size:12px;color:#687769}.group-more{margin:6px 0}.group-more summary{font-size:12px;cursor:pointer;color:#42664e}
+L0003 | .draft-confirmation{margin:6px 0;padding:8px;border:1px solid #d5dfcf;border-radius:6px;background:#edf0e8;overflow-wrap:anywhere}.draft-confirmation button{padding:4px 9px;font-size:12px}[data-draft]{margin-top:5px}
+L0004 | .record-card{margin-top:10px;padding:10px;border:1px solid #d5dfcf;border-radius:8px;background:#edf0e8;overflow-wrap:anywhere}.record-card h2{font-size:13px;margin-bottom:7px}.record-card label{display:block;font-size:12px;margin:6px 0}.record-card input,.record-card select{display:block;width:100%;min-width:0;padding:5px 7px;border:1px solid #ccd6cc;border-radius:5px;background:#fff;color:inherit}.record-card p,.record-card button{font-size:12px}.record-card [data-record-error]{color:#9b4f38}
+L0005 | 
+L0006 | .counts{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;justify-content:flex-start;padding:6px 2px;font-size:12px;color:#697569;margin:0}
+L0007 | .counts strong{font-size:15px;color:#23392f}
+L0008 | .bindings{margin:8px 0 4px;padding:8px 10px;border:1px solid #d5dfcf;border-radius:8px;background:#fff}
+L0009 | .bindings h2{font-size:13px;margin:0 0 4px}
+L0010 | .binding-row{display:grid;grid-template-columns:88px minmax(0,1fr);gap:6px;align-items:center;padding:3px 0}
+L0011 | .bindings h2 .hint{font-weight:400;font-size:11px;margin-left:4px}
+L0012 | [data-group="attention"] .status.review:not(.is-draft){display:none}
+L0013 | .status.is-draft{font-weight:600}
+L0014 | .binding-title{font-size:12px;color:#42664e;min-width:0}
+L0015 | .binding-title small{display:block;font-size:10px;color:#8a978a;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+L0016 | .binding-row select{font-size:12px;width:100%;min-width:0;padding:3px 6px}
+L0017 | .binding-note{grid-column:2;font-size:10px;color:#8f6523;white-space:normal;line-height:1.4}
+L0018 | .question{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center;padding:7px 0}
+L0019 | .question>.question-head{grid-column:1;grid-row:1;min-width:0}
+L0020 | .question>.locate{grid-column:2;grid-row:1}
+L0021 | .question>:not(.question-head):not(.locate){grid-column:1/-1}
+L0022 | .question.compact{grid-template-columns:minmax(0,40%) minmax(0,1fr) auto}
+L0023 | .question.compact>.question-answer{grid-column:2;grid-row:1;min-width:0}
+L0024 | .question.compact>.locate{grid-column:3}
+L0025 | .question.compact .answer{margin-top:0;min-height:30px;padding:4px 7px}
+L0026 | .question-head label{line-height:1.35}
+L0027 | .question-head .status,.question-head .badge{margin-left:4px}
+L0028 | .locate{border:0;background:transparent;color:#5d7a66;font-size:11px;padding:2px 4px}
+L0029 | .question:not(:hover):not(:focus-within) .locate{color:#9aa79b}
+L0030 | .suggestion{font-size:12px;margin:4px 0 0;color:#42664e;overflow-wrap:anywhere}
+L0031 | .suggestion strong{color:#23392f}
+
+========================================================================
+FILE: application-tracker-extension/src/sidepanel/assistant.html
+SHA256: c5e1c1c56f1a782cc93fb7c58fb554a3b61d8f1c9c05c3e89e20c9f4a018b6da
+L0001 | <!doctype html>
+L0002 | <html lang="zh-CN">
+L0003 | <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>申请助手</title><link rel="stylesheet" href="./assistant.css"></head>
+L0004 | <body>
+L0005 | <header class="bar"><div class="page"><strong id="targetTitle">申请助手</strong><span id="targetUrl"></span></div><div id="barActions"><select id="language" aria-label="申请语言"><option value="zh">中文</option><option value="en">English</option></select><button id="refresh" hidden>更新</button><button id="menuButton" aria-label="更多" aria-expanded="false">⋯</button></div></header>
+L0006 | <nav id="menu" hidden><a href="../profile/profile.html" target="_blank">个人信息</a><a href="../memory/memory.html" target="_blank">问答记忆</a><a href="../ai/ai.html" target="_blank">AI 设置</a><button id="learn">学习网页答案</button><button id="useCurrent">改为当前页面</button></nav>
+L0007 | <main>
+L0008 | <p id="message" class="notice" role="status" aria-live="polite">打开网申页后，点“识别本页”。</p>
+L0009 | <button id="allowPageAccess" hidden>允许读取此站点</button>
+L0010 | <div id="start"><button id="prepare" class="primary">识别本页</button></div>
+L0011 | <section id="overview" hidden><p class="counts"><strong id="countFill">可填 0</strong><span id="countAttention">看一眼 0</span><span id="countSkip">没资料 0</span></p><p id="coverage" class="hint" hidden></p></section>
+L0012 | <p id="tabNotice" class="notice" hidden></p><p id="pageTypeNotice" class="notice" hidden></p>
+L0013 | <section id="framePermissions" class="notice" aria-label="内嵌表单访问权限" hidden></section><p id="visionStatus" class="notice" hidden></p>
+L0014 | <section id="results" hidden><div class="result-strip"><strong id="resultSummary"></strong><button id="undo" disabled>撤销</button></div><div id="resultList"></div><button id="saveResults">保存答案，下次直接用</button><section id="recordCard" class="record-card" aria-label="投递记录草稿" hidden></section></section>
+L0015 | <div id="selectionTools" hidden><button id="selectAll" class="text-button">全选可填项</button><button id="clearSelection" class="text-button">取消全选</button></div>
+L0016 | <section id="questions" aria-label="填写预览"></section><button id="showAll" class="text-button" hidden>展开全部题目</button>
+L0017 | <section id="learnPreview" hidden><h2>核对并保存答案</h2><p class="hint">已默认选中以下答案，可取消不需要的项目。短答案默认存为通用答案，下次其他岗位也能用；长文默认只用于当前岗位链接。</p><div id="learnList"></div><button id="saveLearned">确认保存选中的答案</button></section>
+L0018 | </main>
+L0019 | <footer><button id="fill" class="primary" disabled hidden>填写</button><button id="cancel" hidden>停止</button><p id="aiNote" class="hint" hidden></p><p class="hint">不会自动提交，最后由你在网站提交。</p></footer>
+L0020 | <script type="module" src="./assistant.js"></script>
+L0021 | </body></html>
+
+========================================================================
+FILE: application-tracker-extension/src/sidepanel/assistant.js
+SHA256: ccfc6c82b735bb778eb3c168f14bf42da7aa4469f894ba322acf3b03a6bf11f3
+L0001 | import { getProfile, getAiSettings } from "../storage.js";
+L0002 | import { PROFILE_STORAGE_KEY, AI_SETTINGS_STORAGE_KEY, STORAGE_KEY } from "../constants.js";
+L0003 | import { pageFacts, preparePlan, validateValue, versionOf, scopeFor, entityKind } from "../assistant/planner.js";
+L0004 | import { generalMemoryByDefault, learningLanguage, learningQuestion } from "../assistant/memoryScope.js";
+L0005 | import { freezeEditedBindings, changeBinding, mergeBindingPlan, duplicateBindingKeys, refreshBindings } from "../assistant/bindingState.js";
+L0006 | import { buildDraftBatch, requestDraft, canDraftQuestion } from "../assistant/ai.js";
+L0007 | import { buildCatalog, pairingCandidates, requestPairing, acceptPairs } from "../assistant/aiPairing.js";
+L0008 | import { scanPage, checkTarget, fieldAction, pageChanges, inspectOptions } from "../assistant/session.js";
+L0009 | import { getMemories, saveMemory, loadSession, saveSession, MEMORY_KEY } from "../assistant/store.js";
+L0010 | import { reconcilePlan, entityLabel } from "../assistant/reconcile.js";
+L0011 | import { isFillable, finalizePreview, previewStats } from "../assistant/preview.js";
+L0012 | import { captureVisualContext } from "../assistant/visualCapture.js";
+L0013 | import { needsVisualRecognition, visionCandidates, requestVisualRecognition, applyVisualObservations, restoreVisualContext } from "../assistant/vision.js";
+L0014 | import { buildPanelView, detectPageLanguage } from "../assistant/panelView.js";
+L0015 | import { createRecordCard } from "./recordCard.js";
+L0016 | 
+L0017 | const $ = (id) => document.getElementById(id);
+L0018 | const escape = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+L0019 | const labels = { ready: "已有明确答案", review: "请核对", missing: "缺资料", filled: "网页已有", unsupported: "在网页里处理" };
+L0020 | const panelGroups = ["attention", "optional", "ready", "web", "filled"];
+L0021 | let session = null;
+L0022 | let windowId;
+L0023 | let targetId;
+L0024 | let facts = [];
+L0025 | let busy = false;
+L0026 | let aborter;
+L0027 | let cancelled = false;
+L0028 | let learnItems = [];
+L0029 | let saves = Promise.resolve();
+L0030 | let draftConfirmation = null;
+L0031 | let requestToken = 0;
+L0032 | const owner = crypto.randomUUID();
+L0033 | const SESSION_VERSION = 7;
+L0034 | let renderedResultKey = "";
+L0035 | let pageAccessRecovery = null;
+L0036 | function clearPageAccessRecovery() {
+L0037 |   pageAccessRecovery = null;
+L0038 |   $("allowPageAccess").hidden = true;
+L0039 | }
+L0040 | const targetKey = () => `applicationTracker.assistant.target.${windowId}`;
+L0041 | const tell = (text) => { $("message").textContent = text; };
+L0042 | const recordCard = createRecordCard({
+L0043 |   container: $("recordCard"), getSession: () => session, persist, isBusy: () => busy || session?.stale,
+L0044 |   setBusy: (value) => setBusy(value, value ? "saving" : "review"), tell
+L0045 | });
+L0046 | function clearDraftConfirmation() {
+L0047 |   draftConfirmation = null;
+L0048 |   requestToken++;
+L0049 | }
+L0050 | function currentAiContext() {
+L0051 |   return { session, snapshot: session?.snapshot, tabId: targetId, profileVersion: session?.profileVersion,
+L0052 |     memoryVersion: session?.memoryVersion, settingsVersion: session?.settingsVersion, language: session?.language, token: requestToken };
+L0053 | }
+L0054 | function contextStillCurrent(context) {
+L0055 |   return !cancelled && !session?.stale && session === context.session && session?.snapshot === context.snapshot
+L0056 |     && targetId === context.tabId && session.language === context.language && requestToken === context.token;
+L0057 | }
+L0058 | async function verifyAiContext(context) {
+L0059 |   if (!contextStillCurrent(context)) throw new Error("页面或准备状态已变化，请重新识别后再确认");
+L0060 |   const [profile, memories, settings] = await Promise.all([getProfile(), getMemories(), getAiSettings()]);
+L0061 |   if (!contextStillCurrent(context)) throw new Error("页面或准备状态已变化，请重新识别后再确认");
+L0062 |   if (versionOf(profile) !== context.profileVersion || versionOf(memories) !== context.memoryVersion || versionOf(settings) !== context.settingsVersion) {
+L0063 |     session.stale = true; clearDraftConfirmation();
+L0064 |     throw new Error("个人资料、问答记忆或 AI 设置已更新，请重新识别后再确认");
+L0065 |   }
+L0066 |   let changes;
+L0067 |   try {
+L0068 |     await checkTarget(context.snapshot);
+L0069 |     changes = await pageChanges(context.snapshot);
+L0070 |   } catch (error) {
+L0071 |     if (contextStillCurrent(context)) { session.stale = true; clearDraftConfirmation(); }
+L0072 |     throw error;
+L0073 |   }
+L0074 |   if (!contextStillCurrent(context)) throw new Error("页面或准备状态已变化，请重新识别后再确认");
+L0075 |   if (changes.added || changes.changed.length) {
+L0076 |     session.stale = true; clearDraftConfirmation();
+L0077 |     throw new Error("网页表单已变化，请更新预览后重新确认");
+L0078 |   }
+L0079 |   return settings;
+L0080 | }
+L0081 | function canUndo(result) {
+L0082 |   if (result.undone || result.undoBlocked) return false;
+L0083 |   if (result.status === "verified") return true;
+L0084 |   // A changed value alone is not proof that it belongs to this operation.
+L0085 |   // The bridge must explicitly confirm ownership and exclude external edits.
+L0086 |   return result.status === "failed" && result.undoable === true
+L0087 |     && !["USER_EDITED", "VALUE_CHANGED"].includes(result.code)
+L0088 |     && typeof result.before === "string" && typeof result.after === "string"
+L0089 |     && result.before !== result.after;
+L0090 | }
+L0091 | function persist() {
+L0092 |   const value = structuredClone(session);
+L0093 |   saves = saves.catch(() => {}).then(() => saveSession(windowId, value));
+L0094 |   return saves;
+L0095 | }
+L0096 | function setBusy(value, phase = "review") {
+L0097 |   busy = value;
+L0098 |   if (session) session.phase = phase;
+L0099 |   for (const id of ["prepare", "useCurrent", "language", "learn", "refresh", "saveLearned", "saveResults", "selectAll", "clearSelection", "showAll", "allowPageAccess"]) $(id).disabled = value;
+L0100 |   document.querySelectorAll("[data-answer], [data-selected], [data-binding], [data-locate], [data-result-locate], [data-group-toggle], [data-learn-check], [data-learn-answer], [data-learn-scope], [data-frame-origin], [data-use-suggestion]").forEach((input) => { input.disabled = value || input.dataset.unavailable === "true"; });
+L0101 |   document.querySelectorAll("[data-draft], [data-draft-send], [data-draft-cancel]").forEach((input) => { input.disabled = value || session?.stale || input.dataset.draftUnavailable === "true"; });
+L0102 |   document.querySelectorAll("#recordCompany, #recordRole, #recordRecent, #saveRecord, #saveRecordAnyway").forEach((input) => { input.disabled = value || session?.stale; });
+L0103 |   $("cancel").hidden = !value || phase === "saving";
+L0104 |   $("cancel").disabled = false;
+L0105 |   refreshSummary();
+L0106 | }
+L0107 | function refreshSummary() {
+L0108 |   const plan = session?.plan || [];
+L0109 |   const stats = previewStats(plan);
+L0110 |   const view = buildPanelView(plan, session?.results || [], facts);
+L0111 |   const prepared = !!session?.snapshot && !session.stale;
+L0112 |   $(prepared ? "menu" : "start").appendChild($("prepare"));
+L0113 |   $("prepare").textContent = prepared ? "重新识别（放弃修改）" : "识别本页";
+L0114 |   $("prepare").classList.toggle("primary", !prepared);
+L0115 |   $("start").hidden = prepared;
+L0116 |   $("refresh").hidden = !prepared;
+L0117 |   $("refresh").textContent = "更新";
+L0118 |   $("fill").hidden = !prepared;
+L0119 |   $("fill").textContent = `填写 ${stats.selected} 项`;
+L0120 |   $("fill").disabled = busy || session?.stale || !stats.selected;
+L0121 |   $("selectAll").disabled = busy || session?.stale || !stats.eligible;
+L0122 |   $("clearSelection").disabled = busy || !stats.selected;
+L0123 |   $("undo").disabled = busy || session?.stale || !(session?.results || []).some(canUndo);
+L0124 |   $("countFill").textContent = `可填 ${view.counts.fill} 项`;
+L0125 |   $("countAttention").textContent = `看一眼 ${view.counts.attention}`;
+L0126 |   $("countSkip").textContent = `没资料 ${view.counts.missing}`;
+L0127 |   $("showAll").hidden = !prepared || !plan.length;
+L0128 |   $("showAll").disabled = busy || session?.stale;
+L0129 |   $("showAll").textContent = session?.showAll ? "恢复默认收起" : "展开全部题目";
+L0130 |   document.querySelectorAll("[data-draft], [data-draft-send], [data-draft-cancel]").forEach((button) => { button.disabled = busy || session?.stale || button.dataset.draftUnavailable === "true"; });
+L0131 | }
+L0132 | function render() {
+L0133 |   $("targetTitle").textContent = session?.snapshot?.title || "在申请页面打开助手";
+L0134 |   $("targetUrl").textContent = session?.snapshot ? scopeFor(session.snapshot.url) : "";
+L0135 |   $("language").value = session?.languageChoice || session?.language || "zh";
+L0136 |   $("aiNote").hidden = !session?.aiEnabled;
+L0137 |   $("aiNote").textContent = session?.aiEnabled ? "文字配对只收到题目和资料目录名称，不收资料内容。写草稿需先确认发送相关资料；截图辅助的发送情况单独显示。" : "";
+L0138 |   $("overview").hidden = !session?.snapshot;
+L0139 |   $("visionStatus").hidden = !session?.visual?.message;
+L0140 |   $("visionStatus").textContent = session?.visual?.message || "";
+L0141 |   const pageType = session?.snapshot?.pageType;
+L0142 |   $("pageTypeNotice").hidden = !["job", "unknown"].includes(pageType);
+L0143 |   $("pageTypeNotice").textContent = pageType === "job" ? "当前页面像岗位详情页，已列出检测到的控件，请核对是否属于申请表。" : "尚未确定页面类型，已列出检测到的控件，请核对题目和答案。";
+L0144 |   const failedOrigins = [...new Set((session?.snapshot?.failedFrames || []).filter((frame) => frame.frameId !== 0 && /^https?:\/\//.test(frame.origin)).map((frame) => frame.origin))];
+L0145 |   $("framePermissions").hidden = !failedOrigins.length;
+L0146 |   $("framePermissions").innerHTML = failedOrigins.map((origin) => `<button type="button" data-frame-origin="${escape(origin)}" ${busy ? "disabled" : ""}>允许读取内嵌表单（${escape(new URL(origin).host)}）</button>`).join("");
+L0147 |   if (session?.snapshot) {
+L0148 |     const c = session.snapshot.coverage;
+L0149 |     $("coverage").textContent = `已检查 ${c.scanned}/${c.total} 个页面区域${c.failed || c.unknown ? "；有区域未检查，请在网页核对" : "；仅包含当前可见、可访问控件"}`;
+L0150 |     $("coverage").hidden = !c.failed && !c.unknown;
+L0151 |   } else {
+L0152 |     $("coverage").hidden = true;
+L0153 |   }
+L0154 |   const view = buildPanelView(session?.plan || [], session?.results || [], facts);
+L0155 |   const renderSegments = (items) => {
+L0156 |     const groups = new Map();
+L0157 |     for (const item of items) {
+L0158 |       if (!groups.has(item.groupId)) groups.set(item.groupId, []);
+L0159 |       groups.get(item.groupId).push(item);
+L0160 |     }
+L0161 |     return [...groups.values()].map((members) => {
+L0162 |       const name = [members[0].section, members[0].group].filter(Boolean).join(" / ") || "当前页面";
+L0163 |       return `<section class="subgroup"><div class="subgroup-header"><h3>${escape(name)}</h3></div>${members.map(renderItem).join("")}</section>`;
+L0164 |     }).join("");
+L0165 |   };
+L0166 |   // Move the original buttons out before replacing their parent; listeners survive.
+L0167 |   $("start").appendChild($("selectionTools"));
+L0168 |   $("selectionTools").hidden = !previewStats(session?.plan || []).eligible;
+L0169 |   $("selectAll").textContent = "全选";
+L0170 |   $("clearSelection").textContent = "全不选";
+L0171 |   const titles = { attention: "看一眼", ready: "直接填", web: "在网页里处理", optional: "没资料", filled: "网页已有" };
+L0172 |   const openGroups = session?.openGroups || ["attention", "optional"];
+L0173 |   $("questions").innerHTML = renderBindings() + panelGroups.map((group) => {
+L0174 |     const items = view.groups[group];
+L0175 |     if (!items.length) return "";
+L0176 |     const opened = openGroups.includes(group);
+L0177 |     const names = (list) => list.slice(0, 6).join("、") + (list.length > 6 ? ` 等 ${list.length} 题` : "");
+L0178 |     const summary = group === "ready" ? names(view.readyLabels) : group === "web" ? names(items.map((item) => item.label)) : "";
+L0179 |     const limit = group === "attention" || group === "optional" ? 15 : Infinity;
+L0180 |     const rows = items.length > limit ? `${renderSegments(items.slice(0, limit))}<button class="text-button" data-more-toggle>${session?.attentionMore ? "收起更多题目" : `还有 ${items.length - limit} 题`}</button><div class="group-more" data-more ${session?.showAll || session?.attentionMore ? "" : "hidden"}>${renderSegments(items.slice(limit))}</div>` : renderSegments(items);
+L0181 |     const selectionHeader = group === "ready" || group === "attention" && !view.groups.ready.length;
+L0182 |     return `<section class="group" data-group="${group}"><div class="group-header"><h2><button class="group-toggle" data-group-toggle="${group}" aria-expanded="${opened}" ${busy ? "disabled" : ""}>${titles[group]} ${items.length} 题 ${opened ? "▾" : "▸"}</button></h2>${selectionHeader ? '<span data-selection-slot></span>' : ""}</div>${summary ? `<p class="group-summary">${escape(summary)}</p>` : ""}<div class="group-body" ${opened ? "" : "hidden"}>${rows}</div></section>`;
+L0183 |   }).join("");
+L0184 |   const selectionSlot = $("questions").querySelector("[data-selection-slot]");
+L0185 |   if (selectionSlot) selectionSlot.appendChild($("selectionTools"));
+L0186 |   renderResults();
+L0187 |   refreshSummary();
+L0188 | }
+L0189 | // One row per education or internship block on the page. A block's choice
+L0190 | // covers all of its questions, so experiences are checked once, not per field.
+L0191 | function bindingBlocks(plan) {
+L0192 |   const blocks = new Map();
+L0193 |   for (const item of plan) {
+L0194 |     const kind = entityKind(item.baseEntityId);
+L0195 |     if (!kind || !item.bindingKey) continue;
+L0196 |     if (!blocks.has(item.bindingKey)) blocks.set(item.bindingKey, { key: item.bindingKey, kind, section: item.section || item.group || "", entityId: item.entityId, auto: false, explicit: false });
+L0197 |     const block = blocks.get(item.bindingKey);
+L0198 |     block.auto ||= item.bindingAuto === true;
+L0199 |     block.explicit ||= Boolean(session?.bindings?.[item.bindingKey]);
+L0200 |   }
+L0201 |   return [...blocks.values()];
+L0202 | }
+L0203 | function bindingName(entity) {
+L0204 |   const names = facts.filter((fact) => fact.entityId === entity && /\.(?:company|role|university)(?:\.(?:zh|en))?$/.test(fact.id)).map((fact) => fact.value).filter(Boolean);
+L0205 |   return [entityLabel(entity), ...new Set(names)].join(" · ");
+L0206 | }
+L0207 | // Short option text: the row title already says 教育 1 / 实习 2.
+L0208 | function blockChoiceName(entity) {
+L0209 |   const value = (pattern) => facts.find((fact) => fact.entityId === entity && pattern.test(fact.id))?.value || "";
+L0210 |   if (entityKind(entity) === "education") return [entity === "education.master" ? "硕士" : entity === "education.bachelor" ? "本科" : entityLabel(entity), value(/\.university(?:\.(?:zh|en))?$/)].filter(Boolean).join(" · ");
+L0211 |   return [value(/\.company(?:\.(?:zh|en))?$/), value(/\.role(?:\.(?:zh|en))?$/)].filter(Boolean).join(" · ") || entityLabel(entity);
+L0212 | }
+L0213 | function renderBindings() {
+L0214 |   if (!session?.snapshot) return "";
+L0215 |   const blocks = bindingBlocks(session.plan || []);
+L0216 |   if (!blocks.length) return "";
+L0217 |   const duplicates = duplicateBindingKeys(session.plan || []);
+L0218 |   const counters = { education: 0, experience: 0 };
+L0219 |   const rows = blocks.map((block) => {
+L0220 |     const title = `${block.kind === "education" ? "教育" : "实习"} ${++counters[block.kind]}`;
+L0221 |     const entities = [...new Set(facts.filter((fact) => entityKind(fact.entityId) === block.kind && !fact.entityId.endsWith(".unknown")).map((fact) => fact.entityId))];
+L0222 |     const unknown = block.entityId.endsWith(".unknown");
+L0223 |     const options = [`<option value="${block.kind}.unknown" ${unknown ? "selected" : ""}>待指定，先不填</option>`, ...entities.map((entity) => `<option value="${escape(entity)}" ${block.entityId === entity ? "selected" : ""}>${escape(blockChoiceName(entity))}</option>`)].join("");
+L0224 |     const note = session.bindingReviewKeys?.includes(block.key) ? "请重新确认" : duplicates.has(block.key) ? "重复对应，请核对" : unknown && !block.explicit ? "请选择" : "";
+L0225 |     return `<div class="binding-row"><span class="binding-title">${title}${block.section ? `<small>${escape(block.section)}</small>` : ""}</span><select data-binding="${escape(block.key)}" aria-label="${title}对应的资料" ${busy ? "disabled" : ""}>${options}</select>${note ? `<span class="binding-note">${note}</span>` : ""}</div>`;
+L0226 |   });
+L0227 |   const hint = blocks.some((block) => block.auto && !block.explicit) ? "按页面顺序对应，可改" : "可改";
+L0228 |   return `<section class="bindings" aria-label="经历对应"><h2>经历对应 <span class="hint">${hint}</span></h2>${rows.join("")}</section>`;
+L0229 | }
+L0230 | function renderItem(item) {
+L0231 |   const unavailable = !!item.value || !item.supported;
+L0232 |   const unselectable = !isFillable(item);
+L0233 |   const disabled = busy ? "disabled" : "";
+L0234 |   let input;
+L0235 |   if (unavailable) input = `<p class="hint">${escape(item.value ? "网页已有内容，保留原值" : item.type === "file" ? "请在网页里上传" : /同意|agree|consent|条款|隐私/i.test(item.label + " " + (item.reason || "")) ? "请在网页里勾选同意" : "请在网页里处理")}</p>`;
+L0236 |   else if (item.options?.length && item.kind !== "cascader" && !item.dateRange) {
+L0237 |     let chosen;
+L0238 |     try { chosen = item.constraints.multiple ? JSON.parse(item.answer || "[]") : [item.answer]; } catch { chosen = []; }
+L0239 |     input = `<select class="answer" aria-label="${escape(item.label)}的答案" data-answer ${disabled} ${item.constraints.multiple ? "multiple" : ""}><option value="" ${item.constraints.multiple ? "disabled" : ""}>请选择</option>${item.options.filter((op) => !op.disabled).map((op) => `<option value="${escape(op.text)}" ${chosen.includes(op.text) ? "selected" : ""}>${escape(op.text)}</option>`).join("")}</select>`;
+L0240 |   } else if (item.narrative || item.kind === "textarea") input = `<textarea class="answer" data-answer ${disabled} rows="2" aria-label="${escape(item.label)}的答案" placeholder="补充本次答案">${escape(item.answer)}</textarea>`;
+L0241 |   else input = `<input class="answer" data-answer ${disabled} type="${!item.dateRange && item.kind !== "cascader" && ["date", "month", "email", "number"].includes(item.type) ? item.type : "text"}" aria-label="${escape(item.label)}的答案" placeholder="${item.dateRange ? '两个日期，如 [&quot;2022-09&quot;,&quot;2026-06&quot;]' : item.kind === "cascader" ? '路径，如 [&quot;广东省&quot;,&quot;深圳市&quot;]' : "补充本次答案"}" value="${escape(item.answer)}">`;
+L0242 |   const labelWarning = ["placeholder", "none"].includes(item.labelSource) ? '<span class="badge" data-label-warning>题目未识别</span>' : "";
+L0243 |   const draft = /AI\s*草稿/.test(item.source || "");
+L0244 |   const draftAvailable = session?.aiEnabled && canDraftQuestion(item);
+L0245 |   const draftHasFacts = draftAvailable && !!buildDraftBatch(item, facts, session.snapshot, session.language);
+L0246 |   const confirmation = draftConfirmation?.session === session && draftConfirmation.fieldId === item.fieldId ? draftConfirmation : null;
+L0247 |   const draftControls = draftAvailable ? `<button type="button" class="text-button" data-draft data-draft-unavailable="${!draftHasFacts}" ${busy || session.stale || !draftHasFacts ? "disabled" : ""}>AI 写草稿</button>${!draftHasFacts ? '<p class="hint">暂无可引用资料，请先补充个人信息。</p>' : ""}${confirmation ? `<div class="draft-confirmation" data-draft-confirmation><p class="hint">将发送：这道题、岗位描述，以及 ${confirmation.batch.facts.length} 项资料：${escape(confirmation.batch.facts.map((fact) => fact.label).join("、"))}</p><button type="button" data-draft-send ${busy || session.stale ? "disabled" : ""}>发送</button> <button type="button" data-draft-cancel ${busy || session.stale ? "disabled" : ""}>取消</button></div>` : ""}` : "";
+L0248 |   const compact = !item.narrative && item.kind !== "textarea" && !item.constraints.multiple && !item.dateRange && [...String(item.label)].length <= 24;
+L0249 |   const suggestion = !unavailable && !item.answer && item.memorySuggestion ? `<p class="suggestion">别的岗位存过：<strong>${escape(item.memorySuggestion.answer)}</strong> <button type="button" class="text-button" data-use-suggestion ${busy || session?.stale ? "disabled" : ""}>用这个</button></p>` : "";
+L0250 |   return `<article class="question ${compact ? "compact" : ""} ${item.status === "review" ? "needs-review" : ""} ${session?.sourceOpen?.includes(item.fieldId) ? "source-open" : ""}" data-id="${escape(item.fieldId)}"><div class="question-head">${unavailable ? "" : `<input aria-label="选中${escape(item.label)}" type="checkbox" data-selected data-unavailable="${unselectable}" ${item.selected ? "checked" : ""} ${unselectable || busy ? "disabled" : ""}>`}<label data-source-toggle role="button" tabindex="0">${escape(item.label)}${item.constraints.required ? " *" : ""}</label><span class="status ${item.status}${draft ? " is-draft" : ""}" ${item.status === "review" || draft ? "" : "hidden"}>${draft ? "草稿" : labels[item.status]}</span>${labelWarning}</div><div class="question-answer">${input}</div><button class="locate" data-locate aria-label="在网页中定位${escape(item.label)}" ${disabled}>定位</button>${suggestion}${draftControls}<p class="source">${escape(item.source || item.reason)}</p>${item.visualEvidence ? `<p class="source">截图辅助：${escape(item.visualEvidence)}</p>` : ""}${item.optionError ? `<p class="source">选项读取：${escape(item.optionError)}</p>` : ""}<p class="source" data-error>${escape(item.answer ? validateValue(item, item.answer) : "")}</p></article>`;
+L0251 | }
+L0252 | function renderResults() {
+L0253 |   const results = session?.results || [];
+L0254 |   $("results").hidden = !results.length;
+L0255 |   const verified = results.filter((r) => r.status === "verified" && !r.undone).length;
+L0256 |   const undone = results.filter((r) => r.undone).length;
+L0257 |   const failedChanges = results.filter((r) => r.status === "failed" && canUndo(r)).length;
+L0258 |   $("saveResults").hidden = !verified;
+L0259 |   $("saveResults").disabled = busy;
+L0260 |   const failed = results.filter((r) => r.status !== "verified" && !r.undone).length;
+L0261 |   const uniqueVerified = new Set(results.filter((r) => r.status === "verified" && !r.undone).map((r) => r.fieldId)).size;
+L0262 |   $("saveResults").textContent = `保存 ${uniqueVerified} 个答案，下次直接用`;
+L0263 |   $("resultSummary").textContent = `已填好 ${verified}/${results.length} 项${failed ? `，${failed} 项没填上` : ""}${undone ? `，已撤销 ${undone} 项` : ""}${failedChanges ? ` · 写入失败但可撤销 ${failedChanges} 项` : ""}`;
+L0264 |   const reasons = { VERIFIED: "已填好", VALUE_NOT_RETAINED: "网站没有保存这个值，请手动检查", USER_EDITED: "你改过这一项，已保留你的内容", FIELD_CHANGED: "页面变了，请点“更新”", OPTIONS_CHANGED: "页面变了，请点“更新”", DATE_UNSUPPORTED: "这个日期要在网页里手动选" };
+L0265 |   const row = (r) => `<div class="result-row ${r.status === "verified" && !r.undone ? "success" : ""}"><strong>${escape(r.label || session.plan.find((p) => p.fieldId === r.fieldId)?.label || "字段")}</strong><p>${escape(r.undone ? "已撤销" : r.undoReason ? `撤销未完成：${r.undoReason}` : reasons[r.code] || r.reason)}</p>${r.status !== "verified" && !r.undone ? `<button data-result-locate="${escape(r.fieldId)}" ${busy ? "disabled" : ""}>去网页看</button>` : ""}</div>`;
+L0266 |   const done = results.filter((r) => r.status === "verified" && !r.undone);
+L0267 |   $("resultList").innerHTML = `${results.filter((r) => r.status !== "verified" || r.undone).map(row).join("")}${done.length ? `<details id="resultDone"><summary>已填好 ${done.length} 项</summary>${done.map(row).join("")}</details>` : ""}`;
+L0268 |   const resultKey = JSON.stringify(results.map((r) => [r.operationId, r.status, r.undone, r.undoReason]));
+L0269 |   if (results.length && resultKey !== renderedResultKey) window.scrollTo({ top: 0, behavior: "smooth" });
+L0270 |   renderedResultKey = resultKey;
+L0271 |   void recordCard.render();
+L0272 | }
+L0273 | async function bindCurrent() {
+L0274 |   clearPageAccessRecovery();
+L0275 |   recordCard.cancel();
+L0276 |   clearDraftConfirmation();
+L0277 |   aborter?.abort();
+L0278 |   const [tab] = await chrome.tabs.query({ active: true, windowId });
+L0279 |   if (!/^https?:\/\//.test(tab?.url || "")) throw new Error("请切换到申请网站，再点击改为当前页面");
+L0280 |   targetId = tab.id;
+L0281 |   session = { tabId: targetId, language: $("language").value, languageExplicit: session?.languageExplicit === true, plan: [], bindings: {}, results: [], openGroups: ["attention", "optional"], phase: "idle" };
+L0282 |   await chrome.storage.session.set({ [targetKey()]: targetId });
+L0283 |   await persist();
+L0284 |   render();
+L0285 |   $("targetTitle").textContent = tab.title;
+L0286 |   $("targetUrl").textContent = scopeFor(tab.url);
+L0287 |   await tabNotice();
+L0288 |   setBusy(false);
+L0289 |   tell("打开网申页后，点“识别本页”。");
+L0290 | }
+L0291 | async function prepare(learning = false, preserve = false) {
+L0292 |   if (busy) return;
+L0293 |   clearPageAccessRecovery();
+L0294 |   recordCard.cancel();
+L0295 |   clearDraftConfirmation();
+L0296 |   if (!targetId) await bindCurrent();
+L0297 |   const scannedTabId = targetId;
+L0298 |   const prepareToken = requestToken;
+L0299 |   const originalSession = session;
+L0300 |   cancelled = false;
+L0301 |   aborter = new AbortController();
+L0302 |   $("aiNote").hidden = true;
+L0303 |   $("aiNote").textContent = "";
+L0304 |   setBusy(true, "scanning");
+L0305 |   tell("正在识别当前页面的分区、问题与控件…");
+L0306 |   let previousChoices = [];
+L0307 |   let previewReady = false;
+L0308 |   let preparedSession = null;
+L0309 |   try {
+L0310 |     const previous = session;
+L0311 |     const [snapshot, profile, memories, settings] = await Promise.all([scanPage(targetId), getProfile(), getMemories(), getAiSettings()]);
+L0312 |     if (cancelled || requestToken !== prepareToken || targetId !== scannedTabId) return;
+L0313 |     const language = previous?.languageExplicit ? $("language").value : detectPageLanguage(snapshot);
+L0314 |     $("language").value = language;
+L0315 |     facts = pageFacts(profile, language);
+L0316 |     const sameDocuments = preserve && previous?.snapshot?.url === snapshot.url && JSON.stringify(previous.snapshot.frames.map((f) => f.documentId)) === JSON.stringify(snapshot.frames.map((f) => f.documentId));
+L0317 |     let previousPlan = previous?.plan || [];
+L0318 |     let bindings = sameDocuments ? freezeEditedBindings(previousPlan, previous.bindings || {}) : {};
+L0319 |     let bindingReviewKeys = [];
+L0320 |     if (sameDocuments) {
+L0321 |       // Restore only visual metadata whose raw controls still match, then
+L0322 |       // verify block identity before using any old explicit binding.
+L0323 |       const raw = preparePlan(snapshot, facts, memories, language, bindings);
+L0324 |       if (previous.language === language) restoreVisualContext(snapshot, previousPlan, raw);
+L0325 |       const checked = refreshBindings(previousPlan, preparePlan(snapshot, facts, memories, language, bindings), bindings, previous.bindingReviewKeys || []);
+L0326 |       bindings = checked.bindings;
+L0327 |       bindingReviewKeys = checked.reviewKeys;
+L0328 |       previousPlan = checked.previousPlan;
+L0329 |     }
+L0330 |     session = { schemaVersion: SESSION_VERSION, tabId: targetId, snapshot, language, languageExplicit: previous?.languageExplicit === true, profileVersion: versionOf(profile), memoryVersion: versionOf(memories), settingsVersion: versionOf(settings), aiEnabled: settings.enabled && !!settings.apiKey, bindings, bindingReviewKeys, results: sameDocuments ? previous.results || [] : [], openGroups: sameDocuments ? previous.openGroups || ["attention", "optional"] : ["attention", "optional"], showAll: sameDocuments && previous.showAll === true, attentionMore: sameDocuments && previous.attentionMore === true, plan: preparePlan(snapshot, facts, memories, language, bindings), phase: "review", stale: false };
+L0331 |     if (sameDocuments) for (const key of ["recordDraft", "recordEdited", "recentJobs", "recordSaved", "recordInfo", "recordError"]) {
+L0332 |       if (Object.hasOwn(previous, key)) session[key] = structuredClone(previous[key]);
+L0333 |     }
+L0334 |     preparedSession = session;
+L0335 |     if (snapshot.pageType === "login") {
+L0336 |       session.plan = session.plan.map((p) => ({ ...p, supported: false, selected: false, status: "unsupported", reason: "请先完成登录或身份验证" }));
+L0337 |       tell("请在网站完成登录或验证后重新识别。");
+L0338 |       render(); await persist(); return;
+L0339 |     }
+L0340 |     if (!learning) void recordCard.prepare(snapshot, settings);
+L0341 |     render(); await persist();
+L0342 |     if (learning) { showLearning(session.plan.filter((p) => p.supported && p.value).map((p) => ({ ...p, answer: p.value }))); tell("请核对读取到的答案与适用范围，再保存。"); return; }
+L0343 |     const errors = [];
+L0344 |     // Discover what the site actually offers before asking the model to select an answer.
+L0345 |     const selects = session.plan.filter((p) => p.supported && !p.value && p.kind === "custom-select");
+L0346 |     const optionErrors = new Map();
+L0347 |     for (let i = 0; i < selects.length; i++) {
+L0348 |       if (cancelled || session.stale) break;
+L0349 |       tell(`正在读取网页选项 ${i + 1}/${selects.length}：${selects[i].label}`);
+L0350 |       try {
+L0351 |         let result = await inspectOptions(snapshot, selects[i]);
+L0352 |         const candidate = selects[i];
+L0353 |         const query = candidate.ruleConfidence === "high" && /\.(university|major|company)(?:\.(zh|en))?$/.test(candidate.intent) && candidate.source.startsWith("个人信息") && candidate.answer?.length <= 120 ? candidate.answer : "";
+L0354 |         if (!cancelled && !session.stale && query && result.restored === true && (result.code === "OPTIONS_TIMEOUT" || result.status === "inspected" && !result.options?.length)) {
+L0355 |           result = await inspectOptions(snapshot, candidate, { query });
+L0356 |         }
+L0357 |         if (result.status !== "inspected") optionErrors.set(selects[i].fieldId, result.reason || "无法安全读取选项，请在网站核对");
+L0358 |       } catch (error) { optionErrors.set(selects[i].fieldId, error.message); }
+L0359 |     }
+L0360 |     session.plan = preparePlan(snapshot, facts, memories, language, bindings).map((item) => ({ ...item, optionError: optionErrors.get(item.fieldId) || "" }));
+L0361 |     if (sameDocuments && previous.language === language && restoreVisualContext(snapshot, previousPlan, session.plan)) {
+L0362 |       session.plan = preparePlan(snapshot, facts, memories, language, bindings).map((item) => ({ ...item, optionError: optionErrors.get(item.fieldId) || "" }));
+L0363 |     }
+L0364 |     if (sameDocuments && previous.language === language && previous.profileVersion === session.profileVersion && previous.memoryVersion === session.memoryVersion) {
+L0365 |       session.plan = reconcilePlan(previousPlan, session.plan);
+L0366 |       previousChoices = previousPlan;
+L0367 |     }
+L0368 |     previewReady = true;
+L0369 |     render(); await persist();
+L0370 |     if (cancelled || session.stale) return;
+L0371 |     if (settings.visionEnabled) {
+L0372 |       if (!settings.enabled || !settings.apiKey) session.visual = { status: "disabled", message: "截图辅助未运行：请在 AI 设置中启用 AI 并保存 API Key。" };
+L0373 |       else if (!session.plan.some(needsVisualRecognition)) session.visual = { status: "skipped", message: "当前题目已有可用答案或人工指定的结果，无需发送截图。" };
+L0374 |       else {
+L0375 |         let capture;
+L0376 |         try {
+L0377 |           tell("正在读取当前可见区域，遮盖输入控件后进行截图辅助识别…");
+L0378 |           capture = await captureVisualContext(snapshot, { signal: aborter.signal });
+L0379 |           if (cancelled || session.stale) return;
+L0380 |           if (!visionCandidates(session.plan, capture).length) session.visual = { status: "skipped", message: "当前可见区域没有待视觉识别的字段；可滚动到疑难题后更新预览。" };
+L0381 |           else {
+L0382 |             session.visual = { status: "sending", message: "本次将发送当前可见区域的遮盖截图；仅用于题目与分区识别，不存入本地记录。" };
+L0383 |             render();
+L0384 |             const observations = await requestVisualRecognition(settings, session.plan, capture, aborter.signal);
+L0385 |             if (cancelled || session.stale) return;
+L0386 |             await checkTarget(snapshot);
+L0387 |             const changes = await pageChanges(snapshot);
+L0388 |             if (changes.added || changes.changed.length) throw new Error("截图分析期间表单发生变化，本次视觉结果已放弃，请更新预览");
+L0389 |             const result = applyVisualObservations(snapshot, session.plan, observations);
+L0390 |             const count = result.applied + result.evidenceOnly;
+L0391 |             if (count) {
+L0392 |               session.plan = reconcilePlan(session.plan, preparePlan(snapshot, facts, memories, language, bindings).map((item) => ({ ...item, optionError: optionErrors.get(item.fieldId) || "" })));
+L0393 |               if (previousChoices.length) session.plan = reconcilePlan(previousChoices, session.plan);
+L0394 |             }
+L0395 |             session.visual = { status: "used", count, message: `已发送当前可见区域的遮盖截图，辅助识别 ${count} 项。请核对标有“截图辅助”的题目；截图不存入本地记录。` };
+L0396 |           }
+L0397 |         } catch (error) {
+L0398 |           if (cancelled || aborter.signal.aborted) return;
+L0399 |           session.visual = { status: "fallback", message: `截图辅助未完成，继续使用文字识别：${error.message}` };
+L0400 |         } finally { capture = null; }
+L0401 |       }
+L0402 |       render(); await persist();
+L0403 |     }
+L0404 |     if (cancelled || session.stale) return;
+L0405 |     if (settings.enabled && settings.apiKey) {
+L0406 |       const context = currentAiContext();
+L0407 |       const catalog = buildCatalog(facts, memories, snapshot.url, language);
+L0408 |       const candidates = pairingCandidates(session.plan);
+L0409 |       setBusy(true, "preparing");
+L0410 |       for (let i = 0; i < candidates.length; i += 30) {
+L0411 |         if (cancelled || session.stale) break;
+L0412 |         const batch = candidates.slice(i, i + 30);
+L0413 |         tell(`AI 正在配对题目 ${i + 1}–${Math.min(i + 30, candidates.length)}/${candidates.length}…`);
+L0414 |         try {
+L0415 |           await verifyAiContext(context);
+L0416 |           const raw = await requestPairing(settings, batch, catalog, language, aborter.signal);
+L0417 |           if (!contextStillCurrent(context)) break;
+L0418 |           await verifyAiContext(context);
+L0419 |           const response = acceptPairs(raw, session.plan, facts, memories, { url: snapshot.url, language, batchIds: new Set(batch.map((item) => item.fieldId)) });
+L0420 |           for (const update of response.accepted) {
+L0421 |             const item = session.plan.find((candidate) => candidate.fieldId === update.fieldId);
+L0422 |             if (item && !item.edited) Object.assign(item, update);
+L0423 |           }
+L0424 |           if (response.errors.length) errors.push(`${response.errors.length} 项配对未通过校验`);
+L0425 |           render(); await persist();
+L0426 |         } catch (error) { if (!cancelled) errors.push(error.name === "TimeoutError" ? "AI 请求超时" : error.message); }
+L0427 |       }
+L0428 |     }
+L0429 |     tell(session.stale ? "个人资料或目标页面已变化，请重新识别。" : cancelled ? "已停止 AI 准备，保留已得到的结果。" : errors.length ? `已有答案可预览确认；${errors.join("；")}` : "核对“经历对应”和“看一眼”，补上“没资料”的题，然后点“填写”。");
+L0430 |   } catch (error) {
+L0431 |     if (cancelled || requestToken !== prepareToken || targetId !== scannedTabId) return;
+L0432 |     if (!previewReady && session === originalSession && session?.snapshot) session.stale = true;
+L0433 |     throw error;
+L0434 |   } finally {
+L0435 |     if (session === preparedSession || !preparedSession && session === originalSession) {
+L0436 |       if (previewReady && !session.stale) session.plan = finalizePreview(session.plan.map((item) => item.visualEvidence && !item.value && item.answer ? { ...item, status: "review" } : item), previousChoices);
+L0437 |       setBusy(false); render(); if (session) await persist();
+L0438 |     }
+L0439 |   }
+L0440 | }
+L0441 | async function confirmDraft(item) {
+L0442 |   if (busy || !session?.aiEnabled || !session.snapshot || session.stale) return;
+L0443 |   clearDraftConfirmation();
+L0444 |   cancelled = false;
+L0445 |   const context = currentAiContext();
+L0446 |   setBusy(true, "confirming");
+L0447 |   try {
+L0448 |     await verifyAiContext(context);
+L0449 |     const batch = buildDraftBatch(item, facts, context.snapshot, context.language);
+L0450 |     if (!contextStillCurrent(context) || !batch || !session.plan.includes(item)) return;
+L0451 |     // This batch contains applicant values, so it must remain memory-only.
+L0452 |     // persist() deliberately clones only session, never this confirmation.
+L0453 |     draftConfirmation = { ...context, fieldId: item.fieldId, batch };
+L0454 |     tell("核对这一题将发送的资料，点“发送”后才会生成草稿。");
+L0455 |   } finally {
+L0456 |     if (session === context.session) { setBusy(false); render(); await persist(); }
+L0457 |   }
+L0458 | }
+L0459 | async function sendDraft(item) {
+L0460 |   const confirmation = draftConfirmation;
+L0461 |   if (busy || !confirmation || session?.stale || confirmation.session !== session || confirmation.fieldId !== item.fieldId) return;
+L0462 |   cancelled = false;
+L0463 |   aborter = new AbortController();
+L0464 |   setBusy(true, "drafting");
+L0465 |   try {
+L0466 |     const settings = await verifyAiContext(confirmation);
+L0467 |     if (draftConfirmation !== confirmation) return;
+L0468 |     const currentBatch = buildDraftBatch(item, facts, confirmation.snapshot, confirmation.language);
+L0469 |     if (!currentBatch || JSON.stringify(currentBatch) !== JSON.stringify(confirmation.batch)) {
+L0470 |       clearDraftConfirmation(); throw new Error("这一题或资料已变化，请重新打开草稿确认框");
+L0471 |     }
+L0472 |     const previousChoice = structuredClone(item);
+L0473 |     tell("正在为这一题生成草稿…");
+L0474 |     const response = await requestDraft(settings, confirmation.batch, item, facts, aborter.signal);
+L0475 |     if (!contextStillCurrent(confirmation) || draftConfirmation !== confirmation) return;
+L0476 |     await verifyAiContext(confirmation);
+L0477 |     if (!contextStillCurrent(confirmation) || !session.plan.includes(item)) return;
+L0478 |     const update = response.accepted.find((entry) => entry.fieldId === item.fieldId);
+L0479 |     if (update) {
+L0480 |       const index = session.plan.indexOf(item);
+L0481 |       session.plan[index] = finalizePreview([{ ...item, ...update, edited: false, memoryId: null, memoryVersion: null,
+L0482 |         selectionExplicit: previousChoice.selectionExplicit, selected: previousChoice.selected }], [previousChoice])[0];
+L0483 |       tell("草稿已准备好，请核对后再填写。");
+L0484 |     } else tell(response.errors.length ? `草稿未通过校验，已保留原答案：${response.errors.map((entry) => entry.reason).join("；")}` : "AI 未提供可用草稿，已保留原答案。");
+L0485 |   } catch (error) {
+L0486 |     if (!cancelled) tell(error.name === "TimeoutError" ? "AI 请求超时，已保留原答案。" : `${error.message}；已保留原答案。`);
+L0487 |   } finally {
+L0488 |     if (draftConfirmation === confirmation) clearDraftConfirmation();
+L0489 |     if (session === confirmation.session) { setBusy(false); render(); await persist(); }
+L0490 |   }
+L0491 | }
+L0492 | async function fillSelected(undo = false) {
+L0493 |   if (busy || !session?.snapshot || session.stale) return;
+L0494 |   clearDraftConfirmation();
+L0495 |   cancelled = false;
+L0496 |   setBusy(true, "filling");
+L0497 |   let acquired = false;
+L0498 |   let needsRefresh = false;
+L0499 |   try {
+L0500 |   const profileVersion = versionOf(await getProfile());
+L0501 |   if (cancelled) return;
+L0502 |   if (profileVersion !== session.profileVersion) { session.stale = true; render(); throw new Error("个人资料已更新，请重新识别"); }
+L0503 |   const memoryVersion = versionOf(await getMemories());
+L0504 |   if (cancelled) return;
+L0505 |   if (memoryVersion !== session.memoryVersion) { session.stale = true; render(); throw new Error("问答记忆已更新，请更新问题后再核对填写"); }
+L0506 |   const work = undo ? session.results.filter(canUndo).slice().reverse() : session.plan.filter((p) => p.selected && isFillable(p));
+L0507 |   if (!work.length) return;
+L0508 |   const lock = await chrome.runtime.sendMessage({ type: "assistant-lock", tabId: targetId, owner });
+L0509 |   if (!lock?.ok) throw new Error("此页面已有另一个助手在填写，请稍后重试");
+L0510 |   acquired = true;
+L0511 |   if (cancelled || session.stale) return;
+L0512 |   if (!undo) session.results = session.results.filter(canUndo);
+L0513 |     await checkTarget(session.snapshot);
+L0514 |     for (let i = 0; i < work.length; i++) {
+L0515 |       if (cancelled || session.stale) break;
+L0516 |       const entry = work[i];
+L0517 |       const item = session.plan.find((p) => p.fieldId === entry.fieldId);
+L0518 |       if (!item) continue;
+L0519 |       const operationId = crypto.randomUUID();
+L0520 |       const value = undo ? entry.before : item.answer;
+L0521 |       tell(`${undo ? "正在撤销" : "正在填写并核验"} ${i + 1}/${work.length}：${item.label}`);
+L0522 |       session.pending = { operationId, fieldId: item.fieldId, answer: value, undo, ...(undo ? { undoOf: entry.operationId } : {}), label: item.label, contextPath: item.contextPath, entityId: item.entityId, language: session.language, pageUrl: session.snapshot.url };
+L0523 |       await persist();
+L0524 |       if (cancelled || session.stale) { session.pending = null; break; }
+L0525 |       let result;
+L0526 |       try { result = await fieldAction(session.snapshot, item, undo ? "undo" : "fill", { operationId, value, expected: undo ? entry.after : undefined }); }
+L0527 |       catch (error) { result = { status: "changed", reason: error.message }; }
+L0528 |       if (undo) {
+L0529 |         entry.undoReason = result.reason;
+L0530 |         if (result.status === "verified") { entry.undone = true; item.value = entry.before || ""; item.status = item.value ? "filled" : "review"; }
+L0531 |         else { if (["USER_EDITED", "VALUE_CHANGED"].includes(result.code)) entry.undoBlocked = true; tell(`撤销未完成：${result.reason}`); }
+L0532 |       } else {
+L0533 |         session.results.push({ ...result, ...session.pending });
+L0534 |         item.selected = false;
+L0535 |         if (result.status === "verified" || canUndo(result)) { item.value = result.after; item.status = "filled"; }
+L0536 |         else if (result.status === "changed" || ["OPTIONS_CHANGED", "FIELD_CHANGED", "FIELD_REPLACED", "FIELD_MISSING", "FIELD_AMBIGUOUS"].includes(result.code)) { session.stale = true; needsRefresh = true; }
+L0537 |       }
+L0538 |       session.pending = null;
+L0539 |       await persist();
+L0540 |       render();
+L0541 |       await chrome.runtime.sendMessage({ type: "assistant-lock", tabId: targetId, owner });
+L0542 |       // Conditional questions and cascaded options need a new preview, not old approval.
+L0543 |       if (!undo && !cancelled && !session.stale) {
+L0544 |         const changes = await pageChanges(session.snapshot);
+L0545 |         if (changes.added || changes.changed.length) { needsRefresh = true; break; }
+L0546 |       }
+L0547 |     }
+L0548 |     tell(undo ? "撤销处理结束。用户修改过的字段不会被覆盖，请核对下方结果。" : cancelled ? "已停止。已完成的字段保留在结果中。" : session.stale ? "页面已变化，剩余项已停止，请重新识别。" : "填好了，请在网页检查后自己提交。");
+L0549 |   } finally {
+L0550 |     if (acquired) await chrome.runtime.sendMessage({ type: "assistant-release", tabId: targetId, owner });
+L0551 |     await persist(); setBusy(false); render();
+L0552 |   }
+L0553 |   if (needsRefresh && !cancelled) {
+L0554 |     await prepare(false, true);
+L0555 |     if (!cancelled && !session.stale) tell("网页出现变化，预览已自动更新。查看新增或变化的答案后，再点“填写”；已完成结果保留在顶部。");
+L0556 |   }
+L0557 | }
+L0558 | function showLearning(items) {
+L0559 |   items = items.map((item) => ({ ...item, language: learningLanguage(item, session.language), pageUrl: item.pageUrl || session.snapshot.url }));
+L0560 |   learnItems = items;
+L0561 |   $("learnPreview").hidden = !items.length;
+L0562 |   $("learnList").innerHTML = items.map((item, index) => `<article class="memory-preview" data-learn="${index}"><label><input type="checkbox" data-learn-check checked> ${escape(item.contextPath || item.label)}</label><textarea class="answer" data-learn-answer rows="3">${escape(item.answer)}</textarea><label>复用范围 <select data-learn-scope><option value="page" ${generalMemoryByDefault(item) ? "" : "selected"}>仅此岗位链接</option><option value="global" ${generalMemoryByDefault(item) ? "selected" : ""}>通用答案</option></select></label><p class="hint">主体：${escape(entityLabel(item.entityId))} · ${(item.language || session.language) === "en" ? "English" : "中文"}${learningQuestion(item) !== item.label ? ` · ${escape(learningQuestion(item))}` : ""}</p></article>`).join("");
+L0563 |   if (!items.length) tell("未找到可学习的已填写答案。");
+L0564 | }
+L0565 | async function saveLearned() {
+L0566 |   if (busy) return;
+L0567 |   // Freeze the entire reviewed batch before any await can yield to another UI action.
+L0568 |   const selected = [...$("learnList").querySelectorAll("[data-learn]")].filter((node) => node.querySelector("[data-learn-check]").checked).map((node) => {
+L0569 |     const item = learnItems[Number(node.dataset.learn)];
+L0570 |     const scope = node.querySelector("[data-learn-scope]").value === "global" ? "global" : scopeFor(item.pageUrl || session.snapshot.url);
+L0571 |     return { node, memory: { question: learningQuestion(item), answer: node.querySelector("[data-learn-answer]").value.trim(), language: item.language || session.language, entityId: item.entityId, scope, origin: "user_confirmed", contextPath: item.contextPath } };
+L0572 |   });
+L0573 |   if (!selected.length) { tell("请先选中已核对的答案。"); return; }
+L0574 |   if (selected.some(({ memory }) => !memory.answer)) throw new Error("选中的答案不能为空，请补充后再保存。");
+L0575 |   setBusy(true, "saving");
+L0576 |   try {
+L0577 |     for (const { node, memory } of selected) {
+L0578 |       await saveMemory(memory);
+L0579 |       node.querySelector("[data-learn-check]").checked = false;
+L0580 |     }
+L0581 |     tell("已保存选中的问答。个人信息保持原样。");
+L0582 |     $("learnPreview").hidden = true;
+L0583 |   } finally {
+L0584 |     setBusy(false);
+L0585 |     await persist();
+L0586 |   }
+L0587 | }
+L0588 | async function tabNotice() {
+L0589 |   const [tab] = await chrome.tabs.query({ active: true, windowId });
+L0590 |   $("tabNotice").hidden = !targetId || tab?.id === targetId;
+L0591 |   $("tabNotice").textContent = "当前查看的是另一标签页；助手仍绑定原申请页面。";
+L0592 | }
+L0593 | function handleError(error) {
+L0594 |   clearPageAccessRecovery();
+L0595 |   tell(error.message || "操作失败，请重试");
+L0596 |   if (error.origin && error.tabId === targetId) {
+L0597 |     $("targetTitle").textContent = error.title;
+L0598 |     $("targetUrl").textContent = error.origin;
+L0599 |   }
+L0600 |   if (error.code !== "PAGE_ACCESS_REQUIRED" || error.tabId !== targetId || !/^https?:\/\//.test(error.origin || "")) return;
+L0601 |   pageAccessRecovery = { tabId: error.tabId, pageUrl: error.pageUrl, origin: error.origin };
+L0602 |   $("allowPageAccess").textContent = `允许读取此站点（${new URL(error.origin).host}）`;
+L0603 |   $("allowPageAccess").disabled = busy;
+L0604 |   $("allowPageAccess").hidden = false;
+L0605 | }
+L0606 | function run(fn) { return (...args) => Promise.resolve().then(() => fn(...args)).catch(handleError); }
+L0607 | $("allowPageAccess").addEventListener("click", () => {
+L0608 |   const recovery = pageAccessRecovery;
+L0609 |   if (!recovery || busy || recovery.tabId !== targetId) return;
+L0610 |   let pending;
+L0611 |   // Stay inside the user's click gesture. No permission is requested by scans.
+L0612 |   try { pending = chrome.permissions.request({ origins: [recovery.origin + "/*"] }); }
+L0613 |   catch { tell("未能发起站点访问请求，请回到申请页点击插件图标后重试。"); return; }
+L0614 |   $("allowPageAccess").disabled = true;
+L0615 |   Promise.resolve(pending).then(async (granted) => {
+L0616 |     if (pageAccessRecovery !== recovery || targetId !== recovery.tabId) return;
+L0617 |     if (!granted) { tell("尚未允许读取此站点。可以稍后重试，或回到申请页点击插件图标后识别。"); return; }
+L0618 |     const tab = await chrome.tabs.get(recovery.tabId);
+L0619 |     if (pageAccessRecovery !== recovery || targetId !== recovery.tabId) return;
+L0620 |     if (tab.url !== recovery.pageUrl) { clearPageAccessRecovery(); tell("目标页面已变化，请重新识别。"); return; }
+L0621 |     await prepare(false, true).catch(handleError);
+L0622 |   }).catch(() => { if (pageAccessRecovery === recovery) tell("站点访问恢复未完成，请重新识别后重试。"); }).finally(() => {
+L0623 |     $("allowPageAccess").disabled = busy;
+L0624 |   });
+L0625 | });
+L0626 | $("useCurrent").addEventListener("click", run(bindCurrent));
+L0627 | $("prepare").addEventListener("click", run(() => prepare(false, !!session?.stale && !!session?.snapshot)));
+L0628 | $("framePermissions").addEventListener("click", (event) => {
+L0629 |   const button = event.target.closest("[data-frame-origin]");
+L0630 |   if (!button || busy || !session?.snapshot) return;
+L0631 |   const origin = button.dataset.frameOrigin;
+L0632 |   const snapshot = session.snapshot;
+L0633 |   if (!snapshot.failedFrames?.some((frame) => frame.frameId !== 0 && frame.origin === origin) || !/^https?:\/\//.test(origin)) return;
+L0634 |   // Call request directly in the click handler so Chrome sees the user gesture.
+L0635 |   let pending;
+L0636 |   try { pending = chrome.permissions.request({ origins: [origin + "/*"] }); }
+L0637 |   catch (error) { handleError(error); return; }
+L0638 |   button.disabled = true;
+L0639 |   Promise.resolve(pending).then(async (granted) => {
+L0640 |     if (session?.snapshot !== snapshot || targetId !== snapshot.tabId) return;
+L0641 |     if (!granted) { tell("尚未允许读取该内嵌表单，已保留当前预览；可以稍后重试。"); return; }
+L0642 |     tell("已获得内嵌表单访问权限，正在重新识别。");
+L0643 |     await prepare(false, true);
+L0644 |   }).catch(handleError).finally(() => { if (button.isConnected) button.disabled = busy; });
+L0645 | });
+L0646 | $("refresh").addEventListener("click", run(() => prepare(false, true)));
+L0647 | for (const [id, selected] of [["selectAll", true], ["clearSelection", false]]) $(id).addEventListener("click", run(async () => {
+L0648 |   if (busy || !session || session.stale) return;
+L0649 |   session.plan = session.plan.map((item) => isFillable(item) ? { ...item, selected, selectionExplicit: true } : item);
+L0650 |   render(); await persist();
+L0651 | }));
+L0652 | $("showAll").addEventListener("click", run(async () => {
+L0653 |   if (busy || !session || session.stale) return;
+L0654 |   session.showAll = !session.showAll;
+L0655 |   session.openGroups = session.showAll ? [...panelGroups] : ["attention", "optional"];
+L0656 |   session.attentionMore = session.showAll;
+L0657 |   render(); await persist();
+L0658 | }));
+L0659 | $("learn").addEventListener("click", run(() => prepare(true)));
+L0660 | $("fill").addEventListener("click", run(() => fillSelected()));
+L0661 | $("undo").addEventListener("click", run(() => fillSelected(true)));
+L0662 | $("saveLearned").addEventListener("click", run(saveLearned));
+L0663 | $("cancel").addEventListener("click", () => { cancelled = true; clearDraftConfirmation(); aborter?.abort(); recordCard.cancel(); $("cancel").disabled = true; tell("已请求停止，当前控件完成核验后停止后续操作。"); });
+L0664 | $("menuButton").addEventListener("click", () => {
+L0665 |   $("menu").hidden = !$("menu").hidden;
+L0666 |   $("menuButton").setAttribute("aria-expanded", String(!$("menu").hidden));
+L0667 | });
+L0668 | document.addEventListener("click", (event) => {
+L0669 |   if (event.target.closest("#menuButton") || event.target.closest("#menu") && !event.target.closest("a, button")) return;
+L0670 |   $("menu").hidden = true;
+L0671 |   $("menuButton").setAttribute("aria-expanded", "false");
+L0672 | });
+L0673 | $("language").addEventListener("change", run(async () => { if (session) { clearDraftConfirmation(); recordCard.cancel(); session.languageChoice = $("language").value; session.languageExplicit = true; session.stale = true; refreshSummary(); void recordCard.render(); await persist(); tell("语言已切换，请重新识别。"); } }));
+L0674 | $("questions").addEventListener("input", run(async (event) => {
+L0675 |   if (event.target.matches("[data-binding]")) return;
+L0676 |   const node = event.target.closest("[data-id]");
+L0677 |   const item = session?.plan.find((p) => p.fieldId === node?.dataset.id);
+L0678 |   if (!item || busy) return;
+L0679 |   if (event.target.matches("[data-answer]")) {
+L0680 |     clearDraftConfirmation();
+L0681 |     document.querySelectorAll("[data-draft-confirmation]").forEach((confirmation) => confirmation.remove());
+L0682 |     item.answer = event.target.multiple ? JSON.stringify([...event.target.selectedOptions].map((op) => op.value).filter(Boolean)) : event.target.value;
+L0683 |     item.edited = true; item.source = "本次手动编辑"; item.factIds = []; item.status = "review";
+L0684 |     session.bindings = freezeEditedBindings(session.plan, session.bindings);
+L0685 |     item.selectionExplicit = false;
+L0686 |     item.selected = isFillable(item);
+L0687 |     const checkbox = node.querySelector("[data-selected]");
+L0688 |     checkbox.checked = item.selected; checkbox.disabled = !item.selected; checkbox.dataset.unavailable = String(!item.selected);
+L0689 |     const status = node.querySelector(".status");
+L0690 |     status.className = "status review"; status.textContent = labels.review; status.hidden = false;
+L0691 |     node.classList.add("needs-review");
+L0692 |     node.querySelector(".source").textContent = item.source;
+L0693 |     node.querySelector("[data-error]").textContent = validateValue(item, item.answer);
+L0694 |   }
+L0695 |   if (event.target.matches("[data-selected]")) { item.selected = event.target.checked && isFillable(item); item.selectionExplicit = true; }
+L0696 |   refreshSummary(); await persist();
+L0697 | }));
+L0698 | $("questions").addEventListener("change", run(async (event) => {
+L0699 |   if (!event.target.matches("[data-binding]") || busy || !session || session.stale) return;
+L0700 |   clearDraftConfirmation();
+L0701 |   const key = event.target.dataset.binding;
+L0702 |   const change = changeBinding(session.plan, session.bindings, key, event.target.value);
+L0703 |   session.bindings = change.bindings;
+L0704 |   if (change.blocked) {
+L0705 |     render(); await persist();
+L0706 |     tell("这段经历已有你手改的答案，已保留答案和当前对应；如需换经历，请重新识别后先调整对应，再补写答案。");
+L0707 |     return;
+L0708 |   }
+L0709 |   session.bindingReviewKeys = (session.bindingReviewKeys || []).filter((entry) => entry !== key);
+L0710 |   const newPlan = preparePlan(session.snapshot, facts, await getMemories(), session.language, session.bindings);
+L0711 |   session.plan = mergeBindingPlan(session.plan, newPlan, key);
+L0712 |   render(); await persist();
+L0713 | }));
+L0714 | $("questions").addEventListener("click", run(async (event) => {
+L0715 |   if (busy) return;
+L0716 |   const draftButton = event.target.closest("[data-draft], [data-draft-send], [data-draft-cancel]");
+L0717 |   if (draftButton) {
+L0718 |     if (!session?.snapshot || session.stale) return;
+L0719 |     const item = session.plan.find((candidate) => candidate.fieldId === draftButton.closest("[data-id]")?.dataset.id);
+L0720 |     if (!item) return;
+L0721 |     if (draftButton.hasAttribute("data-draft-cancel")) { clearDraftConfirmation(); render(); return; }
+L0722 |     if (draftButton.hasAttribute("data-draft-send")) await sendDraft(item);
+L0723 |     else await confirmDraft(item);
+L0724 |     return;
+L0725 |   }
+L0726 |   const use = event.target.closest("[data-use-suggestion]");
+L0727 |   if (use && session && !session.stale) {
+L0728 |     const item = session.plan.find((candidate) => candidate.fieldId === use.closest("[data-id]")?.dataset.id);
+L0729 |     if (!item?.memorySuggestion || item.answer) return;
+L0730 |     Object.assign(item, { answer: item.memorySuggestion.answer, source: "已确认问答记忆 · 其他岗位", memoryId: item.memorySuggestion.memoryId, memoryVersion: item.memorySuggestion.memoryVersion,
+L0731 |       status: "review", reason: "这条答案来自别的岗位，已由你选择使用", edited: true, selectionExplicit: true });
+L0732 |     item.selected = isFillable(item);
+L0733 |     session.bindings = freezeEditedBindings(session.plan, session.bindings);
+L0734 |     render(); await persist(); return;
+L0735 |   }
+L0736 |   const toggle = event.target.closest("[data-group-toggle]");
+L0737 |   if (toggle && session) {
+L0738 |     const id = toggle.dataset.groupToggle;
+L0739 |     const opened = new Set(session.openGroups || ["attention", "optional"]);
+L0740 |     if (opened.has(id)) opened.delete(id); else opened.add(id);
+L0741 |     session.openGroups = [...opened]; session.showAll = false;
+L0742 |     render(); await persist(); return;
+L0743 |   }
+L0744 |   if (event.target.closest("[data-more-toggle]") && session) {
+L0745 |     session.attentionMore = !session.attentionMore;
+L0746 |     if (!session.attentionMore) session.showAll = false;
+L0747 |     render(); await persist(); return;
+L0748 |   }
+L0749 |   const source = event.target.closest("[data-source-toggle]");
+L0750 |   if (source && session) {
+L0751 |     const card = source.closest("[data-id]");
+L0752 |     const opened = new Set(session.sourceOpen || []);
+L0753 |     if (opened.has(card.dataset.id)) opened.delete(card.dataset.id); else opened.add(card.dataset.id);
+L0754 |     session.sourceOpen = [...opened]; card.classList.toggle("source-open", opened.has(card.dataset.id));
+L0755 |     await persist(); return;
+L0756 |   }
+L0757 |   if (!event.target.matches("[data-locate]")) return;
+L0758 |   const item = session.plan.find((p) => p.fieldId === event.target.closest("[data-id]").dataset.id);
+L0759 |   await chrome.tabs.update(targetId, { active: true });
+L0760 |   await fieldAction(session.snapshot, item, "locate");
+L0761 | }));
+L0762 | $("questions").addEventListener("keydown", (event) => {
