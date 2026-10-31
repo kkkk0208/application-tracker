@@ -106,5 +106,15 @@ export function refreshBindings(previous = [], next = [], bindings = {}, previou
       reject(old, overlaps.length ? overlaps : newBlocks.filter((block) => block.groupId === old.groupId && block.kind === old.kind));
     }
   }
+  // A rejected identity also invalidates page-order inference for its list.
+  // Otherwise an inserted block can inherit the discarded choice's old slot.
+  // Stable explicit/edited choices remain usable; every other block of that
+  // kind waits for confirmation, including new blocks on later refreshes.
+  const reviewKinds = new Set(newBlocks.filter((block) => review.has(block.key)).map((block) => block.kind));
+  for (const block of newBlocks) {
+    if (!reviewKinds.has(block.kind) || Object.hasOwn(retained, block.key)) continue;
+    retained[block.key] = `${block.kind}.unknown`;
+    review.add(block.key);
+  }
   return { bindings: retained, reviewKeys: [...review], previousPlan: previous.filter((item) => !resetOld.has(item.bindingKey)) };
 }

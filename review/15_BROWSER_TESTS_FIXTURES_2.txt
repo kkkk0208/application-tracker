@@ -671,7 +671,7 @@ L0071 | console.log("检查通过：没有发现手机号、邮箱、证件号�
 
 ========================================================================
 FILE: application-tracker-extension/scripts/scan-context-browser-tests.mjs
-SHA256: d92343e38f93c22fa1a46d80de91e9abaea4861bfad3600d12a366c08074af0b
+SHA256: 8df5a60bb29baa06e875965adcaf11efd36c801f3e9b072628f573d7036f414e
 L0001 | // Isolated synthetic regressions for question boundaries, context and consent.
 L0002 | // BRIDGE_SOURCE can point to an older snapshot to reproduce the pre-fix behavior.
 L0003 | import assert from "node:assert/strict";
@@ -859,12 +859,112 @@ L0184 |     assert.equal(item.selected, false);
 L0185 |     assert.match(item.reason, /月薪|年薪|周期/);
 L0186 |     assert.equal(await page.locator("#salary").inputValue(), "");
 L0187 |   });
-L0188 | } finally {
-L0189 |   await browser.close();
-L0190 |   await new Promise((resolve) => server.close(resolve));
-L0191 | }
-L0192 | console.log(`Scan context cases passed: ${passed}; failed: ${failures.length}`);
-L0193 | if (failures.length) process.exitCode = 1;
+L0188 |   const localSalaryLayouts = [
+L0189 |     ["direct control-tail text", '<label for="salary">期望薪资</label><div class="ctl"><input id="salary">万元/年</div>'],
+L0190 |     ["text inside the input table cell", '<table><tr><td><label for="salary">期望薪资</label></td><td><input id="salary">万元/年</td></tr></table>'],
+L0191 |     ["the immediately following unit table cell", '<table><tr><td><label for="salary">期望薪资</label></td><td><input id="salary"></td><td>万元/年</td></tr></table>'],
+L0192 |     ["an immediate span after the owning label", '<div class="field"><label>期望薪资<input id="salary"></label><span>万元/年</span></div>'],
+L0193 |     ["an immediately following public help paragraph", '<div class="field"><label for="salary">期望薪资</label><input id="salary"><p class="help">请填写税前年薪，单位万元</p></div>']
+L0194 |   ];
+L0195 |   for (const [name, html] of localSalaryLayouts) await check("F2", `salary unit reads ${name}`, async () => {
+L0196 |     const snapshot = await fixture(html);
+L0197 |     const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+L0198 |     console.log(`OBSERVE F2 ${name}: ${JSON.stringify({ label: salary?.label, salaryUnit: salary?.constraints.salaryUnit || null })}`);
+L0199 |     assert.ok(salary?.constraints.salaryUnit, name);
+L0200 |     assert.match(salary.constraints.salaryUnit, /万元/);
+L0201 |     assert.match(salary.constraints.salaryUnit, /年/);
+L0202 |     if (name.includes("help")) assert.match(salary.constraints.salaryUnit, /税前/);
+L0203 |   });
+L0204 |   await check("F2", "salary suffixes belong to the preceding control rather than the next field", async () => {
+L0205 |     const snapshot = await fixture('<div class="form-row"><label>期望薪资<input id="annual"></label><span>万元/年</span><label>期望薪资<input id="monthly"></label><span>元/月</span></div>');
+L0206 |     const annual = snapshot.fields.find((field) => field.identity.id === "annual");
+L0207 |     const monthly = snapshot.fields.find((field) => field.identity.id === "monthly");
+L0208 |     assert.match(annual.constraints.salaryUnit, /万元\/年/);
+L0209 |     assert.equal(annual.constraints.salaryUnit.includes("月"), false);
+L0210 |     assert.match(monthly.constraints.salaryUnit, /元\/月/);
+L0211 |     assert.equal(monthly.constraints.salaryUnit.includes("年"), false);
+L0212 |   });
+L0213 |   await check("F2", "unrelated controls, question labels and distant hints cannot lend salary units", async () => {
+L0214 |     for (const html of [
+L0215 |       '<div class="form-row"><label>期望薪资<input id="salary"></label><label>月租<input id="rent"><span>万元/月</span></label></div>',
+L0216 |       '<table><tr><td><label>期望薪资<input id="salary"></label></td><td>期望月薪</td><td><input id="other"></td></tr></table>',
+L0217 |       '<div class="field"><label>期望薪资<input id="salary"></label><p>不相关的说明</p><p class="help">万元/年</p></div>',
+L0218 |       '<div class="field"><label>期望薪资<input id="salary"></label><p class="help" style="margin-top:300px">万元/年</p></div>',
+L0219 |       '<div class="field"><label>期望薪资<input id="salary"></label><span hidden>万元/年</span></div>',
+L0220 |       '<div class="ctl"><label for="salary">期望薪资</label><input id="salary"><input id="other" value="PRIVATE_USD_7731"><span>万元/年</span></div>'
+L0221 |     ]) {
+L0222 |       const snapshot = await fixture(html);
+L0223 |       const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+L0224 |       assert.equal(salary.constraints.salaryUnit, undefined, html);
+L0225 |     }
+L0226 |   });
+L0227 |   await check("F2", "newly supported local units invalidate confirmation when their text changes", async () => {
+L0228 |     for (const html of [
+L0229 |       '<label for="salary">期望薪资</label><div class="ctl"><input id="salary" type="number"><span id="unit">万元/年</span></div>',
+L0230 |       '<table><tr><td><label for="salary">期望薪资</label></td><td><input id="salary" type="number"></td><td id="unit">万元/年</td></tr></table>',
+L0231 |       '<div class="field"><label>期望薪资<input id="salary" type="number"></label><p class="help" id="unit">请填写税前年薪，单位万元</p></div>'
+L0232 |     ]) {
+L0233 |       const snapshot = await fixture(html);
+L0234 |       const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+L0235 |       assert.ok(salary.constraints.salaryUnit, html);
+L0236 |       await page.locator("#unit").evaluate((node) => { node.textContent = "HKD per month"; });
+L0237 |       const result = await page.evaluate(pageBridge, { action: "fill", token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url, fieldId: salary.fieldId, operationId: "f2-changed-unit", value: "30" });
+L0238 |       assert.notEqual(result.status, "verified");
+L0239 |       assert.equal(await page.locator("#salary").inputValue(), "");
+L0240 |     }
+L0241 |   });
+L0242 |   await check("F2", "a visible widget with a hidden internal input keeps its local addon", async () => {
+L0243 |     const snapshot = await fixture('<div class="ant-form-item"><label>Expected salary</label><div class="ant-input-group"><div class="ant-select" role="combobox" aria-label="Expected salary"><input type="hidden" value="PRIVATE_USD_MONTH_7731"><span class="ant-select-selection-item">请选择</span></div><span class="ant-input-group-addon">HKD per month</span></div></div>');
+L0244 |     const salary = snapshot.fields.find((field) => field.kind === "custom-select");
+L0245 |     assert.match(salary.constraints.salaryUnit, /HKD/);
+L0246 |     assert.match(salary.constraints.salaryUnit, /per month/);
+L0247 |     assert.equal(salary.constraints.salaryUnit.includes("PRIVATE"), false);
+L0248 |   });
+L0249 |   await check("F2", "public qualifier conflicts are retained and current values never supply units", async () => {
+L0250 |     const snapshot = await fixture('<div class="field"><label>期望薪资<input id="salary" placeholder="单位：万元/年" value="PRIVATE_USD_20000_per_month"></label><p class="help">请填写不含奖金的税前月薪，单位元</p></div>');
+L0251 |     const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+L0252 |     assert.match(salary.constraints.salaryUnit, /万元\/年/);
+L0253 |     assert.match(salary.constraints.salaryUnit, /不含奖金/);
+L0254 |     assert.match(salary.constraints.salaryUnit, /月薪/);
+L0255 |     assert.equal(/PRIVATE|USD|20000|per month/.test(salary.constraints.salaryUnit), false);
+L0256 |     const blank = { ...salary, value: "" };
+L0257 |     const [item] = preparePlan({ ...snapshot, fields: [blank] }, pageFacts({ commonAnswers: { expectedSalary: { zh: "税前年薪30万元" } } }, "zh"), [], "zh");
+L0258 |     assert.equal(item.answer, "");
+L0259 |     assert.match(item.reason, /冲突|口径/);
+L0260 |   });
+L0261 |   await check("F2DATA", "a data-unit suffix is not a prepend for the next salary field", async () => {
+L0262 |     const snapshot = await fixture('<div class="form-row"><label>期望薪资<input id="annual"></label><span data-unit>万元/年</span><label>期望薪资<input id="monthly" type="number"></label><span>元/月</span></div>');
+L0263 |     const annual = snapshot.fields.find((field) => field.identity.id === "annual");
+L0264 |     const monthly = snapshot.fields.find((field) => field.identity.id === "monthly");
+L0265 |     console.log(`OBSERVE F2DATA paired: ${JSON.stringify({ annual: annual.constraints.salaryUnit || null, monthly: monthly.constraints.salaryUnit || null })}`);
+L0266 |     assert.equal(annual.constraints.salaryUnit, "万元/年");
+L0267 |     assert.equal(monthly.constraints.salaryUnit, "元/月");
+L0268 |   });
+L0269 |   await check("F2DATA", "an unassociated data-unit suffix cannot supply a missing next-field unit", async () => {
+L0270 |     const snapshot = await fixture('<div class="form-row"><label>期望薪资<input id="annual"></label><span data-unit>万元/年</span><label>期望薪资<input id="monthly" type="number"></label></div>');
+L0271 |     const monthly = snapshot.fields.find((field) => field.identity.id === "monthly");
+L0272 |     console.log(`OBSERVE F2DATA missing: ${JSON.stringify({ monthly: monthly.constraints.salaryUnit || null })}`);
+L0273 |     assert.equal(monthly.constraints.salaryUnit, undefined);
+L0274 |   });
+L0275 |   await check("F2DATA", "an explicit local prepend remains supported", async () => {
+L0276 |     const snapshot = await fixture('<div class="form-row"><label>期望薪资<input id="annual"></label><span data-unit>万元/年</span><div class="monthly-control"><span class="el-input-group__prepend">HKD per month</span><label>期望薪资<input id="monthly" type="number"></label></div></div>');
+L0277 |     const monthly = snapshot.fields.find((field) => field.identity.id === "monthly");
+L0278 |     assert.match(monthly.constraints.salaryUnit, /HKD per month/);
+L0279 |     assert.equal(monthly.constraints.salaryUnit.includes("万元"), false);
+L0280 |   });
+L0281 |   await check("F2DATA", "a prepend class cannot establish ownership across a row with other controls", async () => {
+L0282 |     for (const suffix of ["<span>元/月</span>", ""]) {
+L0283 |       const snapshot = await fixture(`<div class="form-row"><label>期望薪资<input id="annual"></label><span class="el-input-group__prepend">万元/年</span><label>期望薪资<input id="monthly" type="number"></label>${suffix}</div>`);
+L0284 |       const monthly = snapshot.fields.find((field) => field.identity.id === "monthly");
+L0285 |       assert.equal(monthly.constraints.salaryUnit, suffix ? "元/月" : undefined);
+L0286 |     }
+L0287 |   });
+L0288 | } finally {
+L0289 |   await browser.close();
+L0290 |   await new Promise((resolve) => server.close(resolve));
+L0291 | }
+L0292 | console.log(`Scan context cases passed: ${passed}; failed: ${failures.length}`);
+L0293 | if (failures.length) process.exitCode = 1;
 
 ========================================================================
 FILE: application-tracker-extension/scripts/scan-performance-check.mjs
@@ -1032,7 +1132,7 @@ L0050 | if (failures.length) process.exitCode = 1;
 
 ========================================================================
 FILE: application-tracker-extension/scripts/ui-tests.mjs
-SHA256: c52edcd0c1f71820fb3eb1a48f71fe58d55601d364303ef66153997f3a696a91
+SHA256: e96560daebb5f1b6898236675e045d3e4ec7e2cfb3e80497a5185be43103ee5c
 L0001 | // UI integration uses real Chrome DOMs and an explicit Chrome API test adapter.
 L0002 | // This does not substitute for loading the unpacked extension in a real side panel.
 L0003 | import assert from "node:assert/strict";
@@ -1068,120 +1168,3 @@ L0032 |   const panel = await browser.newPage({ viewport: { width: 420, height: 
 L0033 |   const profile = { fullNameZh: "示例申请人", email: "profile@example.com", masterUniversityZh: "示例大学", website: "https://portfolio.example.com", commonAnswers: { selfIntroduction: { zh: "这是一段待核对的自我介绍。", en: "" } } };
 L0034 |   const originalProfile = structuredClone(profile);
 L0035 |   const storage = { local: { "applicationTracker.profile": profile, "applicationTracker.aiSettings": { enabled: false }, "applicationTracker.questionMemory": [{ id: "legacy-one", question: "其他技能", answer: "SQL", language: "zh", pageUrl: "https://example.com/apply" }] }, session: { "applicationTracker.assistant.target.1": 1 } };
-L0036 |   const readStorage = (name, keys) => structuredClone(Object.fromEntries((keys == null ? Object.keys(storage[name]) : Array.isArray(keys) ? keys : [keys]).filter((key) => key in storage[name]).map((key) => [key, storage[name][key]])));
-L0037 |   const writeStorage = async (name, data) => {
-L0038 |     const changes = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, { oldValue: storage[name][key], newValue: value }]));
-L0039 |     Object.assign(storage[name], structuredClone(data));
-L0040 |     await panel.evaluate(({ changes, area }) => window.__storageEvent?.emit(changes, area), { changes, area: name });
-L0041 |   };
-L0042 |   const mutate = createMutationQueue({ get: async (keys) => readStorage("local", keys), set: (data) => writeStorage("local", data) });
-L0043 |   let lockGate;
-L0044 |   let memoryGate;
-L0045 |   let recordGate;
-L0046 |   let activeTabId = 1;
-L0047 |   let captureCalls = 0;
-L0048 |   let childPermissionDenied = false;
-L0049 |   let allowChildPermission = false;
-L0050 |   let mainPermissionDenied = false;
-L0051 |   let allowMainPermission = false;
-L0052 |   let mainScriptFault = false;
-L0053 |   let mainPermissionGate;
-L0054 |   let mainScanCalls = 0;
-L0055 |   let changesBusy = false;
-L0056 |   let changesFault = false;
-L0057 |   let onChangesBusy;
-L0058 |   const permissionRequests = [];
-L0059 |   const documentIds = new Map();
-L0060 |   await panel.exposeBinding("testApi", async (source, method, args) => {
-L0061 |     if (method === "tabs.get") return { id: 1, windowId: 1, active: activeTabId === 1, url: target.url(), title: await target.title() };
-L0062 |     if (method === "tabs.query") return [{ id: activeTabId, windowId: 1, active: true, url: activeTabId === 1 ? target.url() : "https://unrelated.example", title: activeTabId === 1 ? await target.title() : "Other tab" }];
-L0063 |     // Native captureVisibleTab does not inject screenshot styles into the page.
-L0064 |     if (method === "tabs.capture") { captureCalls++; return `data:image/png;base64,${(await captureClient.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, fromSurface: true })).data}`; }
-L0065 |     if (method === "tabs.update") return {};
-L0066 |     if (method === "frames") return target.frames().map((frame, index) => ({ frameId: index, url: childPermissionDenied && index === 1 ? "https://embedded.example/form?private=token" : frame.url() }));
-L0067 |     if (method === "permissions.request") {
-L0068 |       permissionRequests.push(args);
-L0069 |       if (args.request.origins?.[0] === new URL(target.url()).origin + "/*") {
-L0070 |         if (mainPermissionGate) { const gate = mainPermissionGate; mainPermissionGate = null; gate.entered(); await gate.wait; }
-L0071 |         if (allowMainPermission) mainPermissionDenied = false;
-L0072 |         return allowMainPermission;
-L0073 |       }
-L0074 |       if (allowChildPermission) childPermissionDenied = false;
-L0075 |       return allowChildPermission;
-L0076 |     }
-L0077 |     if (method === "script") {
-L0078 |       const { target: route, request, functionName } = args;
-L0079 |       const index = route.frameIds?.[0] ?? [...documentIds.entries()].find(([, id]) => id === route.documentIds?.[0])?.[0];
-L0080 |       if (index === undefined) throw new Error("Original document missing");
-L0081 |       if (index === 0 && request?.action === "scan") {
-L0082 |         mainScanCalls++;
-L0083 |         if (mainPermissionDenied) throw new Error("Cannot access contents of url " + target.url() + ". Extension manifest must request permission to access this host.");
-L0084 |         if (mainScriptFault) throw new TypeError("Scan failed at https://private.example/?token=private-token");
-L0085 |       }
-L0086 |       if (index === 0 && request?.action === "changes" && (changesBusy || changesFault)) {
-L0087 |         onChangesBusy?.(); onChangesBusy = null;
-L0088 |         return [{ frameId: 0, documentId: documentIds.get(0), result: changesBusy ? { status: "skipped", code: "BRIDGE_BUSY" } : { status: "failed", code: "BRIDGE_EXCEPTION", stage: "describe", errorName: "TypeError", secureContext: false, message: "private-diagnostic-token" } }];
-L0089 |       }
-L0090 |       if (index === 1 && childPermissionDenied) throw new Error("Cannot access this frame without host permission");
-L0091 |       const frame = target.frames()[index];
-L0092 |       if (!frame) throw new Error("Original frame missing");
-L0093 |       const ping = await frame.evaluate(pageBridge, { action: "ping" });
-L0094 |       const documentId = `doc${index}:${ping.token}`;
-L0095 |       documentIds.set(index, documentId);
-L0096 |       if (route.documentIds && !route.documentIds.includes(documentId)) throw new Error("Original document missing");
-L0097 |       return [{ frameId: index, documentId, result: functionName === "collectJobSignals" ? await frame.evaluate(collectJobSignals) : await frame.evaluate(pageBridge, request) }];
-L0098 |     }
-L0099 |     if (method === "get") return readStorage(args.area, args.keys);
-L0100 |     if (method === "set") return writeStorage(args.area, args.data);
-L0101 |     if (method === "remove") { delete storage[args.area][args.key]; return; }
-L0102 |     if (method === "message") {
-L0103 |       if (args.type === "assistant-lock" && lockGate) {
-L0104 |         const gate = lockGate; lockGate = null; gate.entered(); await gate.wait;
-L0105 |       }
-L0106 |       if (args.type === MUTATION_MESSAGE && args.mutation.operation === "memory.save" && memoryGate) {
-L0107 |         const gate = memoryGate; memoryGate = null; gate.entered(); await gate.wait;
-L0108 |       }
-L0109 |       if (args.type === MUTATION_MESSAGE && args.mutation.operation === "record.create" && recordGate) {
-L0110 |         const gate = recordGate; recordGate = null; gate.entered(); await gate.wait;
-L0111 |       }
-L0112 |       if (args.type !== MUTATION_MESSAGE) return { ok: true };
-L0113 |       try { return { ok: true, value: await mutate(args.mutation) }; } catch (error) { return { ok: false, error: error.message }; }
-L0114 |     }
-L0115 |     throw new Error(`Unexpected test API ${method}`);
-L0116 |   });
-L0117 |   await panel.addInitScript(() => {
-L0118 |     const event = () => { const listeners = new Set(); return { addListener: (listener) => listeners.add(listener), removeListener: (listener) => listeners.delete(listener), emit: (...args) => listeners.forEach((listener) => listener(...args)) }; };
-L0119 |     window.__storageEvent = event();
-L0120 |     const area = (name) => ({ get: (keys) => testApi("get", { area: name, keys }), set: (data) => testApi("set", { area: name, data }), remove: (key) => testApi("remove", { area: name, key }) });
-L0121 |     window.chrome = { permissions: { request: (request) => testApi("permissions.request", { request, userGesture: navigator.userActivation.isActive }) }, storage: { local: area("local"), session: area("session"), onChanged: window.__storageEvent }, windows: { getCurrent: async () => ({ id: 1 }), get: async () => ({ id: 1, focused: true }), onFocusChanged: event() }, tabs: { get: (id) => testApi("tabs.get", id), query: (query) => testApi("tabs.query", query), captureVisibleTab: (id, options) => testApi("tabs.capture", { id, options }), update: (id, props) => testApi("tabs.update", { id, props }), onActivated: event(), onUpdated: event(), onRemoved: event() }, webNavigation: { getAllFrames: () => testApi("frames") }, scripting: { executeScript: (args) => testApi("script", { target: args.target, functionName: args.func.name, request: args.args?.[0] }) }, runtime: { sendMessage: (message) => testApi("message", message) } };
-L0122 |   });
-L0123 |   const errors = []; panel.on("pageerror", (e) => errors.push(e.message));
-L0124 |   const preparePage = async () => {
-L0125 |     if (!await panel.locator("#prepare").isVisible() && !await panel.locator("#menu").isVisible()) await panel.locator("#menuButton").click();
-L0126 |     await panel.locator("#prepare").click();
-L0127 |   };
-L0128 |   const expandQuestions = async () => {
-L0129 |     const button = panel.locator("#showAll");
-L0130 |     if (await button.isVisible() && (await button.textContent()).trim() === "展开全部题目") await button.click();
-L0131 |   };
-L0132 |   const refreshPreview = async () => {
-L0133 |     await panel.locator(await panel.locator("#refresh").isVisible() ? "#refresh" : "#prepare").click();
-L0134 |   };
-L0135 |   await panel.goto(origin + "/src/sidepanel/assistant.html");
-L0136 |   await preparePage();
-L0137 |   await panel.locator("#questions .question").first().waitFor();
-L0138 |   await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
-L0139 |   assert.equal(await panel.locator("#questions .question").count(), 6);
-L0140 |   assert.match(await panel.locator("#coverage").textContent(), /2\/2/);
-L0141 |   assert.match(await panel.locator("#fill").textContent(), /填写\s*5\s*项/);
-L0142 |   console.log("PASS UI merges main and child frame questions through the API adapter");
-L0143 |   assert.equal(await panel.locator("#filter").count(), 0);
-L0144 |   assert.equal(await panel.locator("#results").isVisible(), false);
-L0145 |   await panel.setViewportSize({ width: 400, height: 900 });
-L0146 |   assert.equal(await panel.locator('.question').evaluateAll((nodes) => nodes.some((node) => {
-L0147 |     const rect = node.getBoundingClientRect();
-L0148 |     return rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.top < innerHeight;
-L0149 |   })), true);
-L0150 |   console.log("PASS UI shows a question in the first 400x900 preview screen and keeps results hidden before filling");
-L0151 |   await panel.setViewportSize({ width: 420, height: 1000 });
-L0152 |   assert.equal(await panel.locator("[data-selected]:checked").count(), 5);

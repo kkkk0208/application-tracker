@@ -383,20 +383,70 @@ function formatDateValue(value, format = "", { allowDefaultDay = false } = {}) {
   }
   function salaryUnitFor(entry, label, input) {
     if (!/薪|薪酬|待遇|salary|compensation|wage|(?:expected|desired)\s+pay/i.test(label)) return "";
-    // Retain only public qualifier tokens, never an input's current value.
+    // Read only bounded public neighbors. A form-wide text/addon search can
+    // attach another field's unit; current control values are never candidates.
+    const tokens = /(?:\b(?:HK\$|US\$)|人民币|港币|港元|美元|美金|英镑|欧元|日元|\b(?:CNY|RMB|HKD|USD|GBP|EUR|JPY)\b|[¥￥$£€])|(?:(?:万|千)?元(?:\s*\/\s*(?:年|月|周|日|天|时|小时))?|万|千)|(?:税前|税后|到手|实发|总包|底薪|不包含奖金|不包括奖金|不含奖金|另加奖金|另有奖金|含奖金|\b(?:gross|net|base|total\s+compensation|including\s+bonus|excluding\s+bonus|without\s+bonus|plus\s+bonus|before\s+tax|after\s+tax)\b)|(?:[1-9]\d?\s*薪)|(?:年薪|月薪|周薪|日薪|时薪|每年|每月|每周|每天|每日|每小时|\/\s*(?:年|月|周|日|天|时|小时|year|month|week|day|hour|yr|mo)|\b(?:annual(?:ly)?|yearly|monthly|weekly|daily|hourly|per\s+(?:year|annum|month|week|day|hour))\b)|(?:最低|最高|\b(?:minimum|maximum|lower|upper)\b)/gi;
     const candidates = [input?.getAttribute("placeholder") || ""];
-    const parent = input?.parentElement || entry.el.parentElement;
-    const nodes = new Set([
-      ...(parent ? [...parent.children].filter((node) => node !== input && node !== entry.el && node.matches("span,[class*='addon'],[class*='append'],[class*='prepend'],[data-unit]")) : []),
-      ...(containerFor(entry.el)?.querySelectorAll(".ant-input-group-addon,.el-input-group__append,.el-input-group__prepend,.input-group-addon,.input-group-text,[data-unit]") || [])
-    ]);
-    for (const node of nodes) {
-      if (!visible(node) || node.querySelector("input,textarea,select,[contenteditable='true']")) continue;
-      const owner = node.parentElement;
-      if (!owner?.contains(entry.el) || owner.querySelectorAll("input,textarea,select").length > 1) continue;
-      candidates.push(clean(node.textContent).slice(0, 180));
+    const anchorControl = input && visible(input) ? input : entry.el;
+    const ownControl = (node) => node === entry.el || entry.el.contains(node) || node === input || entry.members?.some((member) => member === node || member.contains(node));
+    const controlsIn = (node) => memo("salaryControls", node, () => [...node.querySelectorAll(CONTROL_SEL)]);
+    const onlyThisControl = (node) => !controlsIn(node).some((control) => !ownControl(control));
+    const boundary = entry.el.closest('.ant-form-item,.el-form-item,.form-item--phoenix,.form-item,.form-group,[data-field],.field,.form-field,fieldset,td,th');
+    const adjacent = (node, direction) => {
+      let next = node[direction];
+      while (next?.nodeType === 3 && !clean(next.textContent)) next = next[direction];
+      return next;
+    };
+    const closeToControl = (node) => {
+      let rect;
+      if (node.nodeType === 3) {
+        if (!visible(node.parentElement)) return false;
+        const range = document.createRange(); range.selectNodeContents(node);
+        rect = [...range.getClientRects()].find((part) => part.width > 0 && part.height > 0);
+      } else {
+        if (!visible(node)) return false;
+        rect = node.getBoundingClientRect();
+      }
+      if (!rect) return false;
+      const control = anchorControl.getBoundingClientRect();
+      const horizontal = Math.max(0, rect.left - control.right, control.left - rect.right);
+      const vertical = Math.max(0, rect.top - control.bottom, control.top - rect.bottom);
+      return horizontal <= 200 && vertical <= Math.max(48, control.height * 2);
+    };
+    const add = (node, anchor, backwards) => {
+      if (!node || ![1, 3].includes(node.nodeType) || !closeToControl(node)) return false;
+      if (node.nodeType === 1 && (hasControl(node) || node.matches('label,button,a[href],h1,h2,h3,h4,h5,h6,legend,[role="button"],[role="listbox"],[role="option"]') || node.querySelector('input,textarea,select,[contenteditable="true"],button,a[href]'))) return false;
+      // A preceding suffix in a multi-field row belongs to the earlier field.
+      if (backwards && !onlyThisControl(anchor.parentElement)) return false;
+      const text = clean(node.textContent).normalize("NFKC");
+      if (!text || text.length > 180) return false;
+      const parts = text.match(tokens) || [];
+      if (!parts.length) return false;
+      const help = node.nodeType === 1 && node.matches('.help,.hint,[class*="help"],[class*="hint"],[role="note"]');
+      const residue = text.replace(tokens, "").replace(/单位|金额|口径|按|计|为/g, "").replace(/[\s()（）,，;；:：/.\-]/g, "");
+      // Plain neighbors must be unit fragments, not the next question label.
+      // A directly adjoining help node may contain instructions; export only
+      // its allowed qualifier tokens, never its full prose or numeric examples.
+      if (!help && residue) return false;
+      candidates.push(parts.join(" "));
+      return true;
+    };
+    let anchor = anchorControl;
+    for (let depth = 0; anchor?.parentElement && depth < 4; depth++, anchor = anchor.parentElement) {
+      if (anchor.matches('body,main,form,table,tbody,tr') || depth && !onlyThisControl(anchor)) break;
+      // Do not step outside a known field container. Cells are the exception:
+      // a unit is commonly in the immediately following td/th of the same row.
+      if (anchor === boundary && !anchor.matches('td,th')) break;
+      let found = false;
+      for (const direction of ["nextSibling", "previousSibling"]) {
+        let neighbor = adjacent(anchor, direction);
+        for (let step = 0; neighbor && step < 3; step++) {
+          if (!add(neighbor, anchor, direction === "previousSibling")) break;
+          found = true; neighbor = adjacent(neighbor, direction);
+        }
+      }
+      if (found || anchor === boundary) break;
     }
-    const tokens = /(?:\b(?:HK\$|US\$)|人民币|港币|港元|美元|美金|英镑|欧元|日元|\b(?:CNY|RMB|HKD|USD|GBP|EUR|JPY)\b|[¥￥$£€])|(?:(?:万|千)?元(?:\s*\/\s*(?:年|月|周|日|天|时|小时))?|万|千)|(?:税前|税后|到手|实发|总包|底薪|含奖金|\b(?:gross|net|base|total\s+compensation|including\s+bonus|before\s+tax|after\s+tax)\b)|(?:[1-9]\d?\s*薪)|(?:年薪|月薪|周薪|日薪|时薪|每年|每月|每周|每天|每日|每小时|\/\s*(?:年|月|周|日|天|时|小时|year|month|week|day|hour|yr|mo)|\b(?:annual(?:ly)?|yearly|monthly|weekly|daily|hourly|per\s+(?:year|annum|month|week|day|hour))\b)|(?:最低|最高|\b(?:minimum|maximum|lower|upper)\b)/gi;
     return [...new Set(candidates.flatMap((text) => String(text).normalize("NFKC").match(tokens) || []))].join(" ").slice(0, 160);
   }
   function descriptor(entry) {

@@ -1,12 +1,12 @@
 {
   "date": "2026-10-31",
-  "sourceBaseline": "Verified 2026-10-31 matching, memory, salary and panel source",
-  "previousPublicCommit": "cf202c2883a1869b26725734cee333b65bd5cf23",
+  "sourceBaseline": "Verified GitHub review follow-up for refresh identity and salary units",
+  "previousPublicCommit": "1a2163deebc4fb9df33f44b742adcf0e2951005e",
   "validation": {
     "date": "2026-10-31",
-    "unit": 434,
-    "browser": 137,
-    "assistantUI": 53,
+    "unit": 446,
+    "browser": 151,
+    "assistantUI": 54,
     "extensionMV3": 15,
     "httpMV3": 11,
     "vision": 7,
@@ -52,8 +52,8 @@
     },
     {
       "file": "application-tracker-extension/CHANGELOG.md",
-      "bytes": 16863,
-      "sha256": "5eda57e639b13154ff2c90cd3189a8f4a3078578b32e6a8bec2fd3011df7b964"
+      "bytes": 17161,
+      "sha256": "3465e6c0fca7d8b86748b52752164cf048c87e1d368f629e4b78e9b899db40a8"
     },
     {
       "file": "application-tracker-extension/docs/2026-09-28-execution.md",
@@ -92,8 +92,8 @@
     },
     {
       "file": "application-tracker-extension/docs/2026-10-31-matching-and-panel.md",
-      "bytes": 12897,
-      "sha256": "02103c99bcc208b98b7a91d04c7c8b26baea569ca08e121e8abf1495397ddf5f"
+      "bytes": 17185,
+      "sha256": "73c9ab4cedbb8f84402e35781e1ce3d97eba6e52abb026506da1841a9356bcbe"
     },
     {
       "file": "application-tracker-extension/docs/autofill-profile.md",
@@ -117,8 +117,8 @@
     },
     {
       "file": "application-tracker-extension/README.md",
-      "bytes": 18098,
-      "sha256": "b6b2b609659af4a44fd82963afdd2dd7b51c8311d1cee672b3fc6f6b9fbe731b"
+      "bytes": 18311,
+      "sha256": "e3c2b59e1510a476a2beafa0ef2fd3d78b4c479d771bd3d1f93a8285de00e494"
     },
     {
       "file": "application-tracker-extension/RELEASE_CHECKLIST.md",
@@ -177,8 +177,8 @@
     },
     {
       "file": "application-tracker-extension/scripts/scan-context-browser-tests.mjs",
-      "bytes": 15567,
-      "sha256": "d92343e38f93c22fa1a46d80de91e9abaea4861bfad3600d12a366c08074af0b"
+      "bytes": 24602,
+      "sha256": "8df5a60bb29baa06e875965adcaf11efd36c801f3e9b072628f573d7036f414e"
     },
     {
       "file": "application-tracker-extension/scripts/scan-performance-check.mjs",
@@ -197,8 +197,8 @@
     },
     {
       "file": "application-tracker-extension/scripts/ui-tests.mjs",
-      "bytes": 89359,
-      "sha256": "c52edcd0c1f71820fb3eb1a48f71fe58d55601d364303ef66153997f3a696a91"
+      "bytes": 93827,
+      "sha256": "e96560daebb5f1b6898236675e045d3e4ec7e2cfb3e80497a5185be43103ee5c"
     },
     {
       "file": "application-tracker-extension/scripts/vision-browser-tests.mjs",
@@ -257,8 +257,8 @@
     },
     {
       "file": "application-tracker-extension/src/assistant/bindingState.js",
-      "bytes": 5580,
-      "sha256": "bffe453156991dda57672b2b66101e60339b34a9d1436ee0496fadbbe3092c96"
+      "bytes": 6200,
+      "sha256": "abd21699aa980cbdb66fc6c3bed463f7c0587750cf5386f84601f099ba5bdfb5"
     },
     {
       "file": "application-tracker-extension/src/assistant/dateValue.js",
@@ -287,8 +287,8 @@
     },
     {
       "file": "application-tracker-extension/src/assistant/pageBridge.js",
-      "bytes": 92460,
-      "sha256": "c4e1319023fd66f10ab0eafcc171d34f0dae3b275974e259d4c9560538e04f8b"
+      "bytes": 95730,
+      "sha256": "7da8be15157bb2b1424d3cb7a736fe596e233996ebe1cbe1d880e19706b4e9a7"
     },
     {
       "file": "application-tracker-extension/src/assistant/panelView.js",
@@ -317,8 +317,8 @@
     },
     {
       "file": "application-tracker-extension/src/assistant/salaryMatch.js",
-      "bytes": 12978,
-      "sha256": "56e747402972c19487310ec42be9b42c959fdb12e2aa1469b2980abfaeedaf1a"
+      "bytes": 14503,
+      "sha256": "f519683e3e4edfc67e97fb825221a136fc1ab144a0c5e3c99d482100b49b91ec"
     },
     {
       "file": "application-tracker-extension/src/assistant/session.js",
@@ -587,8 +587,8 @@
     },
     {
       "file": "application-tracker-extension/test/bindingState.test.js",
-      "bytes": 6816,
-      "sha256": "32109bfc5fe09fba83e8af9ad0d10f16c3e17fcf02024be916e6151193c04a17"
+      "bytes": 12391,
+      "sha256": "7e8ae8548fda6bf8a95472f93f248a0aba1abf955bbed3093385c7b181a44523"
     },
     {
       "file": "application-tracker-extension/test/board.test.js",
@@ -772,13 +772,13 @@
     },
     {
       "file": "application-tracker-extension/test/salaryMatch.test.js",
-      "bytes": 13265,
-      "sha256": "98cfd819219190b4f79d9eb26ba349e248acb961aae08a9775b174983ccd71f8"
+      "bytes": 18546,
+      "sha256": "91032e8cd98a09bea6ff4e0b7f3f67d1e77cb2524c65f002804e4fa551615d9e"
     },
     {
       "file": "application-tracker-extension/test/salaryPairing.test.js",
-      "bytes": 8522,
-      "sha256": "92c50762d908ec2ac58df5a789be72d20f1094fc9724c35b0661b1f611a3868f"
+      "bytes": 10933,
+      "sha256": "6cf5258447f5eca305d98e0e2d15e100713f71e9e1d5b1be1fc600649c8efcfb"
     },
     {
       "file": "application-tracker-extension/test/session.test.js",
@@ -837,43 +837,43 @@
     },
     {
       "file": "docs/PROJECT_MEMORY.md",
-      "bytes": 1974,
-      "sha256": "f7e5732baad12b4a3c630a88fd90447c9c4917f82130ad2ccbe26effdeade36d"
+      "bytes": 2121,
+      "sha256": "3424fe0532919c49dbcbf17fc92b42eebfa1492e92f911c05bc6da34ae900e4a"
     },
     {
       "file": "README.md",
-      "bytes": 2947,
-      "sha256": "22169f4afbe0dc42acc5336324df3e1fa0308b859ad4da1648dab9c322d52555"
+      "bytes": 3181,
+      "sha256": "5f1ce1246c31bfcea1cf8226d3f3a7f024dda7b979a734d5a4f79e61f34127e0"
     },
     {
       "file": "review/00_START_HERE.txt",
       "bytes": 1873,
-      "sha256": "887848c1b99641ae80c203e71641b3d871499eef696521b21f6540bc2bd1aeb4"
+      "sha256": "bb0ec6647ddd362e09649b18204819eddac27a05272ae2f3dd4c1594bf3b3b9b"
     },
     {
       "file": "review/01_PAGE_BRIDGE_1.txt",
-      "bytes": 99957,
-      "sha256": "7370b441c1ae1ff5c6ce0084993c5fe63f331a7426c3ad8b6e9a29ae0adda319"
+      "bytes": 99971,
+      "sha256": "72315b7d53afbbd2979bd0c2d73b5e0989addaf271eee2a4663b65375031b463"
     },
     {
       "file": "review/02_PAGE_BRIDGE_2.txt",
-      "bytes": 2405,
-      "sha256": "393ae927f5cadee0bb3b322fa8c80827ee4935370924690a33109e6fd0141946"
+      "bytes": 5993,
+      "sha256": "531badd0be63337892b5936667085a6b63486381f3b982a69bec31d8f3d97bb8"
     },
     {
       "file": "review/03_ASSISTANT_FLOW_1.txt",
-      "bytes": 99950,
-      "sha256": "7e923f90cff110d40ac8d25aa2543cb378a4528703fb27fff51cd85875942a6d"
+      "bytes": 99985,
+      "sha256": "cad7c28eb947d0fdc72f6232ff205eadf605fdb2ee8024157de1982d6b7e977e"
     },
     {
       "file": "review/04_ASSISTANT_FLOW_2.txt",
-      "bytes": 99979,
-      "sha256": "4a3fb93433a09a44125f5acaf6acc2f29f96f55c18a4bfc8e70e1d53d33e2fa2"
+      "bytes": 99973,
+      "sha256": "9ec695720dcf44f86cf2b679cf7a4b0239aa6318c7642e70688ea3019684db66"
     },
     {
       "file": "review/05_ASSISTANT_FLOW_3.txt",
-      "bytes": 21466,
-      "sha256": "eeb4f49a88f1fa63490905ac301635161144c38d860c755a27d8fca4284dbd8a"
+      "bytes": 23812,
+      "sha256": "6a4dc69915f89bd11ffcb3ac0e50b1d7c4188a66995773cdf054c359ad905478"
     },
     {
       "file": "review/06_PROFILE_AI_VISION_1.txt",
@@ -902,18 +902,18 @@
     },
     {
       "file": "review/11_UNIT_TESTS_2.txt",
-      "bytes": 99923,
-      "sha256": "f1fbc731841b15c43375ab19813e0a6bc3d25e6976d2418cf437e9d549966b2d"
+      "bytes": 99984,
+      "sha256": "ff059c5641614391989c8e22feecd5daba6876fb700edcfd6e7170c7ec0fc204"
     },
     {
       "file": "review/12_UNIT_TESTS_3.txt",
-      "bytes": 99993,
-      "sha256": "e093f264cba7a3a383caa8c7be28f65b48209c9aa1f0958a7724f925502b533f"
+      "bytes": 99942,
+      "sha256": "a6ad1c2164bc11cd8ac5fed55dae21d0fd962b93c0f7cbe20877efb826cf772a"
     },
     {
       "file": "review/13_UNIT_TESTS_4.txt",
-      "bytes": 45272,
-      "sha256": "e461629db9c1b5df83032e6ee7f009bfdeae00b625fbd47785dea54522cdd9c2"
+      "bytes": 60022,
+      "sha256": "01098c919f4d894cc6f93aae51bbb7030f358ddbe1519c5863caa7953bdcc804"
     },
     {
       "file": "review/14_BROWSER_TESTS_FIXTURES_1.txt",
@@ -922,43 +922,43 @@
     },
     {
       "file": "review/15_BROWSER_TESTS_FIXTURES_2.txt",
-      "bytes": 99928,
-      "sha256": "50cd73c7d02064264da406cca58aa4d2a56788cd2c4a1a49000a06b77346a87d"
+      "bytes": 99955,
+      "sha256": "4c6929975ada7b4b1e5bbaad1cc7eb6e30d14dc46c3b7307f8447a27b969f88f"
     },
     {
       "file": "review/16_BROWSER_TESTS_FIXTURES_3.txt",
-      "bytes": 99934,
-      "sha256": "d0f09997362d369105b06c0b5f48f03c9b32be0799e77000effb7304b15d8daa"
+      "bytes": 99792,
+      "sha256": "a44f6d9bebc9cf57baa4ab86058cbac4c5af6dfbebdba29c907aa9c2ca17e07b"
     },
     {
       "file": "review/17_BROWSER_TESTS_FIXTURES_4.txt",
-      "bytes": 61558,
-      "sha256": "7e429f69e2e4fff67580fdef8ea691ca58625b0758e07ebc4d1e9664ff366b35"
+      "bytes": 76152,
+      "sha256": "8bacc32fa18496ee29359e8df092ddb4aaf997d43417bb5288ccc675e1bcebaf"
     },
     {
       "file": "review/18_PROJECT_DOCUMENTS_1.txt",
-      "bytes": 99904,
-      "sha256": "5b5d1e39130f43eaf7e6b4c563d34b494d88562cddcdc64ab684af039c5553c1"
+      "bytes": 99953,
+      "sha256": "245cc5385ef9443f91490a19e6a15aff361b5a83bbd99be20a39340827ead019"
     },
     {
       "file": "review/19_PROJECT_DOCUMENTS_2.txt",
-      "bytes": 99974,
-      "sha256": "5518c0773c0eabebdce6f46939c50fb6458f26b11f5a07d5d0a7ccc7fb0ee26f"
+      "bytes": 99960,
+      "sha256": "3d9977bdb581f32746776c13c90bbf8db1a9c35ba0a33ff3cf45bf4621d95468"
     },
     {
       "file": "review/20_PROJECT_DOCUMENTS_3.txt",
-      "bytes": 99967,
-      "sha256": "d825d1f267930105e70576521b1362b3c5b9f24a44fb21ba168419894e0dcfe7"
+      "bytes": 99893,
+      "sha256": "c8785ea8646fd0b6b4581bd7c5b03eed56e9ed88e71642e882a459e4fdfcb861"
     },
     {
       "file": "review/21_PROJECT_DOCUMENTS_4.txt",
-      "bytes": 89674,
-      "sha256": "a30fcf77edf0d8622d69b5fb42b6702c6009d0533ba97a4243a264a0d82b9351"
+      "bytes": 95093,
+      "sha256": "04bb1d9e237c717b20ddff161e4265bfa5f380157758ea9034215d5b2259d56a"
     },
     {
       "file": "review/PROMPT_FOR_CLAUDE.txt",
       "bytes": 1425,
-      "sha256": "6213c82f2d64cdbdf0caaba05469ed364cb8d19319a48b57bc67ddcb8a585934"
+      "sha256": "b98c1cd4ab356d39c9bda0f876703e879fb33f79dc585e95077cd6ce08462618"
     }
   ]
 }

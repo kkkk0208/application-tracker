@@ -122,8 +122,26 @@ try {
   });
   const errors = []; panel.on("pageerror", (e) => errors.push(e.message));
   const preparePage = async () => {
-    if (!await panel.locator("#prepare").isVisible() && !await panel.locator("#menu").isVisible()) await panel.locator("#menuButton").click();
-    await panel.locator("#prepare").click();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+      const parent = await panel.locator("#prepare").evaluate((node) => node.parentElement.id);
+      assert.ok(["start", "menu"].includes(parent));
+      const needsMenu = parent === "menu";
+      if (await panel.locator("#menu").isVisible() !== needsMenu) {
+        await panel.locator("#menuButton").click();
+        await panel.waitForFunction((open) => !document.getElementById("menu").hidden === open, needsMenu);
+      }
+      try {
+        // Keep the observed container in the locator. A background update may
+        // move this same button; never follow it behind an open menu.
+        await panel.locator(`#${parent} #prepare`).click({ timeout: 2000 });
+        return;
+      } catch (error) {
+        const currentParent = await panel.locator("#prepare").evaluate((node) => node.parentElement.id);
+        const currentMenu = await panel.locator("#menu").isVisible();
+        if (error.name !== "TimeoutError" || attempt === 2 || currentParent === parent && currentMenu === needsMenu) throw error;
+      }
+    }
   };
   const expandQuestions = async () => {
     const button = panel.locator("#showAll");
@@ -1103,6 +1121,38 @@ try {
   assert.deepEqual(storage.local["applicationTracker.profile"], bindingProfile);
   console.log("PASS UI rejects an old binding and draft after company and heading identity change despite a reused document, control and group number");
 
+  const educationProfile = { masterUniversityZh: "示例硕士大学", masterMajorZh: "硕士专业", bachelorUniversityZh: "示例本科大学", bachelorMajorZh: "本科专业" };
+  await writeStorage("local", { "applicationTracker.profile": educationProfile, "applicationTracker.aiSettings": { enabled: false }, "applicationTracker.assistant.memories.v2": [] });
+  await target.setContent(`<!doctype html><title>示例教育申请</title><form><section><h2>教育经历（从最近开始）</h2>${[1, 2].map((number) => `<fieldset id="education-block-${number}"><legend>教育经历 ${number}</legend><label>学校名称<input id="education-${number}-school"></label><label>专业<input id="education-${number}-major"></label></fieldset>`).join("")}</section></form>`);
+  await completePanelAction("#prepare"); await expandQuestions();
+  const educationChoice = (number) => panel.getByRole("combobox", { name: `教育 ${number}对应的资料`, exact: true });
+  await educationChoice(1).selectOption("education.bachelor");
+  await panel.waitForFunction(() => [...document.querySelectorAll("[data-binding]")][1]?.value === "education.master");
+  assert.equal(plannedSiteField("education-1-school").entityId, "education.bachelor");
+  assert.equal(plannedSiteField("education-2-school").entityId, "education.master");
+  const schoolBeforeInsert = structuredClone(plannedSiteField("education-1-school"));
+  await target.locator("#education-block-1").evaluate((node) => node.insertAdjacentHTML("beforebegin", '<fieldset id="education-new-block"><legend>新增教育经历</legend><label>学校名称<input id="education-new-school"></label><label>专业<input id="education-new-major"></label></fieldset>'));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await refreshPreview(); await panel.waitForFunction(() => !document.getElementById("prepare").disabled);
+    assert.equal(plannedSiteField("education-1-school").fieldId, schoolBeforeInsert.fieldId);
+    assert.notEqual(plannedSiteField("education-1-school").groupId, schoolBeforeInsert.groupId, "repeat-block scan position changes although the actual control is unchanged");
+    for (const id of ["education-new-school", "education-1-school", "education-2-school", "education-new-major", "education-1-major", "education-2-major"]) {
+      const item = plannedSiteField(id);
+      assert.equal(item.entityId, "education.unknown", "inserting a block cannot turn a positional guess into a new school answer");
+      assert.equal(item.answer, "");
+      assert.equal(Boolean(item.selected), false);
+    }
+    assert.equal(await panel.locator(".binding-note").filter({ hasText: "请重新确认" }).count(), 3);
+  }
+  await educationChoice(1).selectOption("education.master");
+  await panel.waitForFunction(({ id, answer }) => document.querySelector(`[data-id="${id}"] [data-answer]`)?.value === answer,
+    { id: plannedSiteField("education-new-school").fieldId, answer: educationProfile.masterUniversityZh });
+  assert.equal(plannedSiteField("education-new-school").answer, educationProfile.masterUniversityZh);
+  assert.equal(plannedSiteField("education-1-school").answer, "");
+  assert.equal(plannedSiteField("education-2-school").answer, "");
+  assert.deepEqual(await target.locator("input").evaluateAll((nodes) => nodes.map((node) => node.value)), ["", "", "", "", "", ""]);
+  console.log("PASS UI pauses positional school answers after inserting a block, keeps them pending on another refresh and accepts an explicit choice");
+
   const nameProfile = { fullNameZh: "示例中文姓名", fullName: "Example Applicant" };
   await writeStorage("local", { "applicationTracker.profile": nameProfile, "applicationTracker.aiSettings": { enabled: false }, "applicationTracker.assistant.memories.v2": [] });
   await target.setContent('<!doctype html><title>中文申请信息</title><h1>申请人信息</h1><label>英文姓名<input id="english-name"></label>');
@@ -1123,5 +1173,5 @@ try {
   assert.deepEqual(storage.local["applicationTracker.profile"], nameProfile);
   console.log("PASS UI saves the English-name answer with English memory metadata after filling it on a Chinese page");
   assert.deepEqual(errors, []);
-  console.log("UI integration cases passed: 53 (Chrome API adapter and local AI stub; not live-model validation)");
+  console.log("UI integration cases passed: 54 (Chrome API adapter and local AI stub; not live-model validation)");
 } finally { await browser.close(); await new Promise((r) => server.close(r)); }

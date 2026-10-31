@@ -2,6 +2,124 @@
 ========================================================================
 FILE: application-tracker-extension/package-lock.json (continued)
 SHA256: f76ed988797974d9f4c36bb4d70e1ab9ccf9d6f0cf4f210d30ea05b50f788245
+L2842 |       "integrity": "sha512-Ys6NcjwGkuwkeaWBDqfI3xWuZ7rDiQXlH1o2zLfFzATfEgXcqpk8CkgMfbJD81McqjcJVez25a3kPxCR807evA==",
+L2843 |       "dev": true,
+L2844 |       "license": "MIT",
+L2845 |       "dependencies": {
+L2846 |         "@babel/runtime": "^7.20.0",
+L2847 |         "classnames": "^2.2.6",
+L2848 |         "rc-resize-observer": "^1.0.0",
+L2849 |         "rc-util": "^5.36.0"
+L2850 |       },
+L2851 |       "engines": {
+L2852 |         "node": ">=8.x"
+L2853 |       },
+L2854 |       "peerDependencies": {
+L2855 |         "react": ">=16.9.0",
+L2856 |         "react-dom": ">=16.9.0"
+L2857 |       }
+L2858 |     },
+L2859 |     "node_modules/rc-virtual-list/node_modules/rc-resize-observer": {
+L2860 |       "version": "1.4.3",
+L2861 |       "resolved": "https://registry.npmjs.org/rc-resize-observer/-/rc-resize-observer-1.4.3.tgz",
+L2862 |       "integrity": "sha512-YZLjUbyIWox8E9i9C3Tm7ia+W7euPItNWSPX5sCcQTYbnwDb5uNpnLHQCG1f22oZWUhLw4Mv2tFmeWe68CDQRQ==",
+L2863 |       "dev": true,
+L2864 |       "license": "MIT",
+L2865 |       "dependencies": {
+L2866 |         "@babel/runtime": "^7.20.7",
+L2867 |         "classnames": "^2.2.1",
+L2868 |         "rc-util": "^5.44.1",
+L2869 |         "resize-observer-polyfill": "^1.5.1"
+L2870 |       },
+L2871 |       "peerDependencies": {
+L2872 |         "react": ">=16.9.0",
+L2873 |         "react-dom": ">=16.9.0"
+L2874 |       }
+L2875 |     },
+L2876 |     "node_modules/rc-virtual-list/node_modules/rc-util": {
+L2877 |       "version": "5.44.4",
+L2878 |       "resolved": "https://registry.npmjs.org/rc-util/-/rc-util-5.44.4.tgz",
+L2879 |       "integrity": "sha512-resueRJzmHG9Q6rI/DfK6Kdv9/Lfls05vzMs1Sk3M2P+3cJa+MakaZyWY8IPfehVuhPJFKrIY1IK4GqbiaiY5w==",
+L2880 |       "dev": true,
+L2881 |       "license": "MIT",
+L2882 |       "dependencies": {
+L2883 |         "@babel/runtime": "^7.18.3",
+L2884 |         "react-is": "^18.2.0"
+L2885 |       },
+L2886 |       "peerDependencies": {
+L2887 |         "react": ">=16.9.0",
+L2888 |         "react-dom": ">=16.9.0"
+L2889 |       }
+L2890 |     },
+L2891 |     "node_modules/rc-virtual-list/node_modules/react-is": {
+L2892 |       "version": "18.3.1",
+L2893 |       "resolved": "https://registry.npmjs.org/react-is/-/react-is-18.3.1.tgz",
+L2894 |       "integrity": "sha512-/LLMVyas0ljjAtoYiPqYiL8VWXzUUdThrmU5+n20DZv+a+ClRoevUzw5JxU+Ieh5/c87ytoTBV9G1FiKfNJdmg==",
+L2895 |       "dev": true,
+L2896 |       "license": "MIT"
+L2897 |     },
+L2898 |     "node_modules/react": {
+L2899 |       "version": "16.14.0",
+L2900 |       "resolved": "https://registry.npmjs.org/react/-/react-16.14.0.tgz",
+L2901 |       "integrity": "sha512-0X2CImDkJGApiAlcf0ODKIneSwBPhqJawOa5wCtKbu7ZECrmS26NvtSILynQ66cgkT/RJ4LidJOc3bUESwmU8g==",
+L2902 |       "dev": true,
+L2903 |       "license": "MIT",
+L2904 |       "dependencies": {
+L2905 |         "loose-envify": "^1.1.0",
+L2906 |         "object-assign": "^4.1.1",
+L2907 |         "prop-types": "^15.6.2"
+L2908 |       },
+L2909 |       "engines": {
+L2910 |         "node": ">=0.10.0"
+L2911 |       }
+L2912 |     },
+L2913 |     "node_modules/react-dom": {
+L2914 |       "version": "16.14.0",
+L2915 |       "resolved": "https://registry.npmjs.org/react-dom/-/react-dom-16.14.0.tgz",
+L2916 |       "integrity": "sha512-1gCeQXDLoIqMgqD3IO2Ah9bnf0w9kzhwN5q4FGnHZ67hBm9yePzB5JJAIQCc8x3pFnNlwFq4RidZggNAAkzWWw==",
+L2917 |       "dev": true,
+L2918 |       "license": "MIT",
+L2919 |       "dependencies": {
+L2920 |         "loose-envify": "^1.1.0",
+L2921 |         "object-assign": "^4.1.1",
+L2922 |         "prop-types": "^15.6.2",
+L2923 |         "scheduler": "^0.19.1"
+L2924 |       },
+L2925 |       "peerDependencies": {
+L2926 |         "react": "^16.14.0"
+L2927 |       }
+L2928 |     },
+L2929 |     "node_modules/react-is": {
+L2930 |       "version": "16.13.1",
+L2931 |       "resolved": "https://registry.npmjs.org/react-is/-/react-is-16.13.1.tgz",
+L2932 |       "integrity": "sha512-24e6ynE2H+OKt4kqsOvNd8kBpV65zoxbA4BVsEOB3ARVWQki/DHzaUoC5KuON/BiccDaCCTZBuOcfZs70kR8bQ==",
+L2933 |       "dev": true,
+L2934 |       "license": "MIT"
+L2935 |     },
+L2936 |     "node_modules/react-lazy-load": {
+L2937 |       "version": "3.1.14",
+L2938 |       "resolved": "https://registry.npmjs.org/react-lazy-load/-/react-lazy-load-3.1.14.tgz",
+L2939 |       "integrity": "sha512-7tsOItf2HmEwhEWMaA/a2XlShuya7rBxqWAR0TPMO1XSf6ybxSDI2bMV8M6vtWkveX9TlSpb0qLB7NMMpDHVDQ==",
+L2940 |       "dev": true,
+L2941 |       "license": "MIT",
+L2942 |       "dependencies": {
+L2943 |         "eventlistener": "0.0.1",
+L2944 |         "lodash.debounce": "^4.0.0",
+L2945 |         "lodash.throttle": "^4.0.0",
+L2946 |         "prop-types": "^15.5.8"
+L2947 |       },
+L2948 |       "peerDependencies": {
+L2949 |         "react": "^0.14.0 || ^15.0.0-0 || ^16.0.0 || ^17.0.0",
+L2950 |         "react-dom": "^0.14.0 || ^15.0.0-0 || ^16.0.0 || ^17.0.0"
+L2951 |       }
+L2952 |     },
+L2953 |     "node_modules/react-lifecycles-compat": {
+L2954 |       "version": "3.0.4",
+L2955 |       "resolved": "https://registry.npmjs.org/react-lifecycles-compat/-/react-lifecycles-compat-3.0.4.tgz",
+L2956 |       "integrity": "sha512-fBASbA6LnOU9dOU2eW7aQ8xmYBSXUIWr+UmF9b1efZBazGNO+rcXT/icdKnYm2pTwcRylVUYwW7H1PHfLekVzA==",
+L2957 |       "dev": true,
+L2958 |       "license": "MIT"
+L2959 |     },
 L2960 |     "node_modules/react-slick": {
 L2961 |       "version": "0.25.2",
 L2962 |       "resolved": "https://registry.npmjs.org/react-slick/-/react-slick-0.25.2.tgz",
@@ -1059,7 +1177,7 @@ L0046 | 更新 Chrome 时刷新已加载扩展，关闭并重开弹窗/侧栏，
 
 ========================================================================
 FILE: docs/PROJECT_MEMORY.md
-SHA256: f7e5732baad12b4a3c630a88fd90447c9c4917f82130ad2ccbe26effdeade36d
+SHA256: 3424fe0532919c49dbcbf17fc92b42eebfa1492e92f911c05bc6da34ae900e4a
 L0001 | # Application Tracker 公开项目状态
 L0002 | 
 L0003 | 更新时间：2026-10-31。此页为当前公开源码摘要。
@@ -1067,13 +1185,13 @@ L0004 |
 L0005 | ## 当前状态
 L0006 | 
 L0007 | 主源码位于 application-tracker-extension；manifest/package 为 0.4.0。2026-10-31 已完成布局与匹配修正，细节以源码、README、CHANGELOG 和 2026-10-31-matching-and-panel.md 为准。
-L0008 | 侧栏使用经历对应、看一眼、没资料和直接填；经历按稳定槽位推断，未知或冲突身份停止位置猜测，手改答案保留，页面身份变化需要重新确认。
-L0009 | 姓名记忆按题目实际语言保存与复用。薪资事实、记忆、跨岗位建议和 AI 入口共用完整口径校验；相邻公开单位参与确认指纹，不自动换算或猜区间。
+L0008 | 侧栏使用经历对应、看一眼、没资料和直接填；经历按稳定槽位推断，未知或冲突身份停止位置猜测，手改答案保留，页面身份变化需要重新确认并暂停同类其他位置猜测。
+L0009 | 姓名记忆按题目实际语言保存与复用。薪资事实、记忆、跨岗位建议和 AI 入口共用完整口径校验；局部邻接文本、表格及帮助中的单位参与确认，不丢失来源限定，不自动换算或猜区间。面议只匹配唯一原字选项；起薪与最低薪资分开。
 L0010 | 统一确认后只填空项；条款、最终提交和正式投递记录仍由用户明确操作。资料和问答持久化写入走后台串行队列，保留冲突检查与恢复点。
 L0011 | 
 L0012 | ## 验证与边界
 L0013 | 
-L0014 | 本次本机通过 434 单元、137 浏览器、53 UI、15 真实 MV3、11 HTTP MV3、7 截图，以及数据 UI 套件和 3 份清理页面样本。数据 UI 日志有 11 个命名 PASS、脚本汇总为 12；不合并成未经核对的总数。
+L0014 | 本次本机通过 446 单元、151 浏览器、54 UI、15 真实 MV3、11 HTTP MV3、7 截图，以及数据 UI 套件和 3 份清理页面样本。数据 UI 日志有 11 个命名 PASS、脚本汇总为 12；不合并成未经核对的总数。
 L0015 | 首轮候选一次姓名撤销核验失败的原因未确认；复跑及最终整套 MV3 通过，失败日志本地保留，未调整通过标准。
 L0016 | 真实招聘账号和真实 AI 服务未现场验收。layui、只读日期、Workday 按钮式下拉和 MM/YYYY 等已有特殊控件限制仍需后续按真实页面适配。
 L0017 | 公开仓库不包含真实招聘 HTML、个人数据、凭据、私有协作记录、日志、截图、备份、依赖或交付压缩包。旧设计计划不等同于当前已实现状态。

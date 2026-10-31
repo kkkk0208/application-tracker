@@ -2,6 +2,15 @@
 ========================================================================
 FILE: application-tracker-extension/docs/2026-10-13-simplify-plan.md (continued)
 SHA256: dab8306a05df70b37eebf4ba29ec2194258b0b6a1db80ad71faa91dcf6e0e94f
+L0559 | 4. `shouldRequestJobInfo(settings, info)` 为 true 时，异步调用 `requestJobInfo(settings, signals, aborter.signal)`：
+L0560 |    - 只补草稿里还空着的公司、岗位、地点，origin 写「AI 识别，请核对」。
+L0561 |    - 这一步只发送公开的岗位页信息（模块现有行为），不发送个人资料。
+L0562 | 5. 任何一步失败都不影响填写预览，草稿保持可以手填。
+L0563 | 
+L0564 | **投递记录卡片 `#recordCard`**：只在有填写结果时显示，放在 `#results` 里。
+L0565 | 
+L0566 | - 标题为「提交后记一笔」。
+L0567 | - `#recordCompany`、`#recordRole` 两个输入框，下面用一行小字显示来源（origin）。
 L0568 | - 岗位为空、且 `session.recentJobs` 不为空时，显示下拉 `#recordRecent`「用最近看过的岗位」，选中后填入公司和岗位。
 L0569 | - 按钮 `#saveRecord`「记录投递」。
 L0570 | - `recordStatus(...).duplicate` 存在时，改为显示：
@@ -472,7 +481,7 @@ L0023 | 测试使用隔离 Chrome、虚构表单、明确的 API 适配器；真
 
 ========================================================================
 FILE: application-tracker-extension/docs/2026-10-31-matching-and-panel.md
-SHA256: 02103c99bcc208b98b7a91d04c7c8b26baea569ca08e121e8abf1495397ddf5f
+SHA256: 73c9ab4cedbb8f84402e35781e1ce3d97eba6e52abb026506da1841a9356bcbe
 L0001 | # 2026-10-31：字段匹配与侧栏布局
 L0002 | 
 L0003 | ## 背景
@@ -610,7 +619,30 @@ L0134 | ### 交付与使用
 L0135 | 
 L0136 | 最终交付位于 outputs/claude-plugin-2026-10-31/final，包含可加载源码 ZIP、相对 cf202c2 的完整补丁和逐文件 SHA256 清单。补丁会在干净基线上实际应用，并核对所有结果文件；ZIP 逐条校验后交付。私有对话、日志、个人资料、真实网页 HTML、依赖和浏览器数据不在源码包中。
 L0137 | 
-L0138 | 本地使用主源码 application-tracker-extension，或解压最终 ZIP 后的同名目录。刷新 Chrome 扩展、重开侧栏，再重新识别页面。manifest/package 仍为 0.4.0；没有更新远端 GitHub 或历史 dist。
+L0138 | 本地使用主源码 application-tracker-extension，或解压最终 ZIP 后的同名目录。刷新 Chrome 扩展、重开侧栏，再重新识别页面。manifest/package 仍为 0.4.0。以上是本地交付时状态；随后发布及审查见下文，历史 dist 未更新。
+L0139 | 
+L0140 | ## GitHub 独立审查后的修正
+L0141 | 
+L0142 | 初始完整源码已发布到 1a2163deebc4fb9df33f44b742adcf0e2951005e。153 个源码文件与上述最终包逐字节一致，清单及 21 份审查 TXT 重新生成。Claude 在自己的 Linux 环境核对该提交、树和 185 条清单哈希，报告独立通过 434 单元、122 浏览器、15 MV3、11 HTTP、7 截图及数据 UI；未获得的真实 HTML 样本单列。其 UI 原脚本一次在菜单按钮遮挡处失败，原脚本复跑及一份仅增加几何读取的副本均 53/53；这是 Claude 的环境与测试报告，不替代本机验证。
+L0143 | 
+L0144 | 本机独立复现并采纳以下反馈：
+L0145 | 
+L0146 | - **刷新重排**：已明确改选的教育块前插入新块，扫描序号变化后，新块会继承原位置的硕士资料。刷新时只要某类存在需重确认的身份，同类未安全保留的块全部待指定；稳定显式选择、手改绑定与另一类经历保留。后续刷新和新块也遵循此暂停，用户明确处理后可恢复。新增真实 DOM 回归核对原控件 ID 不变而重复块组号变化。
+L0147 | - **薪资局部单位**：独立 Chrome 扫描证实输入框后文本、同一或紧邻表格单元、包裹标签后的单位、邻接帮助文字原先均漏掉。扫描只沿本字段边界读取直接邻接的白名单口径，遇其他控件或非单位内容停止；不采集输入值、隐藏单位、远处或其他字段的帮助。保留已有 placeholder/addon 行为与冲突信息。
+L0148 | - **答案丢限定**：记忆问题注明万元/年但答案只有 30 时，无单位的文字题曾获得裸数字；跨岗位提示同样受影响。输出不能保留来源限定时现拒绝并解释，不拼接或换算金额。进一步独立复现数字框去掉税前/税后限定的问题：网页未注明相同税口径时也拒绝。
+L0149 | - **面议和起薪**：仅允许唯一可用且原字相同的面议选项，重复、禁用、同义或部分相同不猜。起薪从最低口径词中移除，明确的期望起薪题按薪资识别；最低/最高仍需相应限定，历史、他人及条件问句门槛保留。
+L0150 | 
+L0151 | 扫描修正的独立复核又发现一个新增回归：同排两个薪资控件之间的 data-unit 后缀，会被当作后一题的前缀；后一数字框未标单位时可能错误接受裸金额。修复为多控件父级不凭 data-unit 或 prepend 类名借用前置片段，单控件局部前缀仍可读取。修复前失败反例与首轮整套通过日志均保留；修复后扫描套件 34/34，独立最小 Chrome 实验也确认无单位、月单位和 prepend 类三种场景不再串读。后续最终验证使用修复后源码，不能以此前整套结果代替。
+L0152 | 
+L0153 | 没有采纳自动换算、猜区间、扩大学校英文别名或把有 13 薪限定的答案无条件用于普通月薪题；这些缺少足够事实，保持待核对。未删除或改写用户记忆。审查后的源码包和补丁位于 outputs/github-review-2026-10-31/final；本机验证及最终发布状态另记于清单和项目记忆。
+L0154 | 
+L0155 | ### 审查后本机验证
+L0156 | 
+L0157 | Windows Chrome 156.0.8078.74、虚构资料及隔离配置：446 单元、151 浏览器（原生 37、岗位 15、组件 46、选择 14、日期 5、扫描 34）、54 侧栏 UI、15 真实 MV3、11 HTTP MV3、7 截图通过；数据 UI 11 个命名 PASS/脚本汇总 12，三份清理页面四项指标均 100%。验证期间核对全部源文件差异和三份生产修改文件哈希，未混入其他改动。
+L0158 | 
+L0159 | 修复串读后的 UI 首次运行又遇菜单遮挡：测试的全局按钮定位会追随从菜单移到起始区的同一按钮，菜单中的 AI 设置挡住点击。修正仅在 UI 测试辅助操作中按当前容器真实打开或收起菜单，并使用容器限定定位；仅观察到容器/菜单状态变化时有限重试。没有强制点击、删除断言或改生产等待，随后 54/54 通过；原失败日志和之前通过日志均保留。单元及浏览器已通过且生产源码哈希保持不变，因此未重复这两套；其余套件在最终修正后实际运行。
+L0160 | 
+L0161 | 该结果仍不等于真实招聘账号、真实 AI 服务或所有网站的验收。刷新扩展、重开侧栏并重新识别页面后使用。
 
 ========================================================================
 FILE: application-tracker-extension/docs/autofill-profile.md
@@ -1372,121 +1404,3 @@ L0602 |       "integrity": "sha512-/LLMVyas0ljjAtoYiPqYiL8VWXzUUdThrmU5+n20DZv+a
 L0603 |       "dev": true,
 L0604 |       "license": "MIT"
 L0605 |     },
-L0606 |     "node_modules/@types/react": {
-L0607 |       "version": "19.3.0",
-L0608 |       "resolved": "https://registry.npmjs.org/@types/react/-/react-19.3.0.tgz",
-L0609 |       "integrity": "sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==",
-L0610 |       "dev": true,
-L0611 |       "license": "MIT",
-L0612 |       "dependencies": {
-L0613 |         "csstype": "^3.2.2"
-L0614 |       }
-L0615 |     },
-L0616 |     "node_modules/@types/react-slick": {
-L0617 |       "version": "0.23.13",
-L0618 |       "resolved": "https://registry.npmjs.org/@types/react-slick/-/react-slick-0.23.13.tgz",
-L0619 |       "integrity": "sha512-bNZfDhe/L8t5OQzIyhrRhBr/61pfBcWaYJoq6UDqFtv5LMwfg4NsVDD2J8N01JqdAdxLjOt66OZEp6PX+dGs/A==",
-L0620 |       "dev": true,
-L0621 |       "license": "MIT",
-L0622 |       "dependencies": {
-L0623 |         "@types/react": "*"
-L0624 |       }
-L0625 |     },
-L0626 |     "node_modules/@vue/compiler-sfc": {
-L0627 |       "version": "2.7.16",
-L0628 |       "resolved": "https://registry.npmjs.org/@vue/compiler-sfc/-/compiler-sfc-2.7.16.tgz",
-L0629 |       "integrity": "sha512-KWhJ9k5nXuNtygPU7+t1rX6baZeqOYLEforUPjgNDBnLicfHCoi48H87Q8XyLZOrNNsmhuwKqtpDQWjEFe6Ekg==",
-L0630 |       "dev": true,
-L0631 |       "dependencies": {
-L0632 |         "@babel/parser": "^7.23.5",
-L0633 |         "postcss": "^8.4.14",
-L0634 |         "source-map": "^0.6.1"
-L0635 |       },
-L0636 |       "optionalDependencies": {
-L0637 |         "prettier": "^1.18.2 || ^2.0.0"
-L0638 |       }
-L0639 |     },
-L0640 |     "node_modules/add-dom-event-listener": {
-L0641 |       "version": "1.1.0",
-L0642 |       "resolved": "https://registry.npmjs.org/add-dom-event-listener/-/add-dom-event-listener-1.1.0.tgz",
-L0643 |       "integrity": "sha512-WCxx1ixHT0GQU9hb0KI/mhgRQhnU+U3GvwY6ZvVjYq8rsihIGoaIOUbY0yMPBxLH5MDtr0kz3fisWGNcbWW7Jw==",
-L0644 |       "dev": true,
-L0645 |       "license": "MIT",
-L0646 |       "dependencies": {
-L0647 |         "object-assign": "4.x"
-L0648 |       }
-L0649 |     },
-L0650 |     "node_modules/antd3": {
-L0651 |       "name": "antd",
-L0652 |       "version": "3.26.20",
-L0653 |       "resolved": "https://registry.npmjs.org/antd/-/antd-3.26.20.tgz",
-L0654 |       "integrity": "sha512-VIous4ofZfxFtd9K1h9MpRX2sDDpj3QcOFi3YgIc9B/uyDli/GlLb8SWKfQfJaMkaxwatIv503dag2Tog+hiEg==",
-L0655 |       "dev": true,
-L0656 |       "license": "MIT",
-L0657 |       "dependencies": {
-L0658 |         "@ant-design/create-react-context": "^0.2.4",
-L0659 |         "@ant-design/icons": "~2.1.1",
-L0660 |         "@ant-design/icons-react": "~2.0.1",
-L0661 |         "@types/react-slick": "^0.23.4",
-L0662 |         "array-tree-filter": "^2.1.0",
-L0663 |         "babel-runtime": "6.x",
-L0664 |         "classnames": "~2.2.6",
-L0665 |         "copy-to-clipboard": "^3.2.0",
-L0666 |         "css-animation": "^1.5.0",
-L0667 |         "dom-closest": "^0.2.0",
-L0668 |         "enquire.js": "^2.1.6",
-L0669 |         "is-mobile": "^2.1.0",
-L0670 |         "lodash": "^4.17.13",
-L0671 |         "moment": "^2.24.0",
-L0672 |         "omit.js": "^1.0.2",
-L0673 |         "prop-types": "^15.7.2",
-L0674 |         "raf": "^3.4.1",
-L0675 |         "rc-animate": "^2.10.2",
-L0676 |         "rc-calendar": "~9.15.7",
-L0677 |         "rc-cascader": "~0.17.4",
-L0678 |         "rc-checkbox": "~2.1.6",
-L0679 |         "rc-collapse": "~1.11.3",
-L0680 |         "rc-dialog": "~7.6.0",
-L0681 |         "rc-drawer": "~3.1.1",
-L0682 |         "rc-dropdown": "~2.4.1",
-L0683 |         "rc-editor-mention": "^1.1.13",
-L0684 |         "rc-form": "^2.4.10",
-L0685 |         "rc-input-number": "~4.5.0",
-L0686 |         "rc-mentions": "~0.4.0",
-L0687 |         "rc-menu": "~7.5.1",
-L0688 |         "rc-notification": "~3.3.1",
-L0689 |         "rc-pagination": "~1.20.11",
-L0690 |         "rc-progress": "~2.5.0",
-L0691 |         "rc-rate": "~2.5.0",
-L0692 |         "rc-resize-observer": "^0.1.0",
-L0693 |         "rc-select": "~9.2.0",
-L0694 |         "rc-slider": "~8.7.1",
-L0695 |         "rc-steps": "~3.5.0",
-L0696 |         "rc-switch": "~1.9.0",
-L0697 |         "rc-table": "~6.10.5",
-L0698 |         "rc-tabs": "~9.7.0",
-L0699 |         "rc-time-picker": "~3.7.1",
-L0700 |         "rc-tooltip": "~3.7.3",
-L0701 |         "rc-tree": "~2.1.0",
-L0702 |         "rc-tree-select": "~2.9.1",
-L0703 |         "rc-trigger": "^2.6.2",
-L0704 |         "rc-upload": "~2.9.1",
-L0705 |         "rc-util": "^4.16.1",
-L0706 |         "react-lazy-load": "^3.0.13",
-L0707 |         "react-lifecycles-compat": "^3.0.4",
-L0708 |         "react-slick": "~0.25.2",
-L0709 |         "resize-observer-polyfill": "^1.5.1",
-L0710 |         "shallowequal": "^1.1.0",
-L0711 |         "warning": "~4.0.3"
-L0712 |       },
-L0713 |       "peerDependencies": {
-L0714 |         "react": ">=16.0.0",
-L0715 |         "react-dom": ">=16.0.0"
-L0716 |       }
-L0717 |     },
-L0718 |     "node_modules/antd5": {
-L0719 |       "name": "antd",
-L0720 |       "version": "5.29.3",
-L0721 |       "resolved": "https://registry.npmjs.org/antd/-/antd-5.29.3.tgz",
-L0722 |       "integrity": "sha512-3DdbGCa9tWAJGcCJ6rzR8EJFsv2CtyEbkVabZE14pfgUHfCicWCj0/QzQVLDYg8CPfQk9BH7fHCoTXHTy7MP/A==",
-L0723 |       "dev": true,

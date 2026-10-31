@@ -1,7 +1,203 @@
 
 ========================================================================
-FILE: application-tracker-extension/test/sourceDetection.test.js (continued)
+FILE: application-tracker-extension/test/salaryPairing.test.js (continued)
+SHA256: 6cf5258447f5eca305d98e0e2d15e100713f71e9e1d5b1be1fc600649c8efcfb
+L0125 |   assert.equal(encoded.includes("SENTINEL_CONSTRAINT_VALUE"), false);
+L0126 | });
+L0127 | 
+L0128 | test("a canonical expected-salary fact cannot answer another person's, historical or conditional question", () => {
+L0129 |   for (const label of ["父亲薪资", "当前薪资", "上一份薪资", "过往年薪", "是否接受待遇", "是否接受月薪一万元",
+L0130 |     "Current salary", "Previous salary", "Would you accept this salary?", "Expected salary (after probation)"]) {
+L0131 |     rejectsAnswer({ source: "fact", label, value: "面议" }, "a valid salary value cannot repair a different question meaning");
+L0132 |   }
+L0133 |   const own = proposal({ source: "fact", label: "Expected salary (HKD per month)", language: "en", value: "HKD30000 per month" });
+L0134 |   assert.equal(own.accepted.find((item) => item.answer)?.answer, "HKD30000 per month");
+L0135 | });
+L0136 | 
+L0137 | test("AI cannot discard source-only salary units when returning a text memory", () => {
+L0138 |   rejectsAnswer({ source: "memory", label: "期望薪资", question: "期望薪资（万元/年）", value: "30" });
+L0139 |   rejectsAnswer({ source: "memory", label: "期望月薪", question: "期望月薪（元）", value: "20000" });
+L0140 |   const complete = proposal({ source: "memory", label: "期望薪资", question: "期望薪资（万元/年）", value: "30万元/年" });
+L0141 |   assert.equal(complete.accepted.find((item) => item.answer)?.answer, "30万元/年");
+L0142 |   const pageHasUnits = proposal({ source: "memory", label: "期望薪资", question: "期望薪资（万元/年）", value: "30", constraints: { salaryUnit: "万元/年" } });
+L0143 |   assert.equal(pageHasUnits.accepted.find((item) => item.answer)?.answer, "30");
+L0144 | });
+L0145 | 
+L0146 | test("AI cannot strip tax qualifications into a numeric answer when the page leaves tax unspecified", () => {
+L0147 |   for (const source of ["fact", "memory"]) {
+L0148 |     rejectsAnswer({ source, label: "期望年薪", type: "number", constraints: { salaryUnit: "万元/年" },
+L0149 |       question: "期望年薪（税前，万元）", value: "税前年薪30万元" });
+L0150 |   }
+L0151 |   rejectsAnswer({ source: "memory", label: "期望年薪", type: "number", constraints: { salaryUnit: "万元/年" },
+L0152 |     question: "期望年薪（税前，万元）", value: "30" });
+L0153 | });
+L0154 | 
+L0155 | test("AI may use an exact negotiable choice but cannot guess a synonym or ambiguous choice", () => {
+L0156 |   for (const source of ["fact", "memory"]) {
+L0157 |     const exact = { source, value: "面议", kind: "select", options: [{ text: "面议" }, { text: "10-20万/年" }] };
+L0158 |     const result = proposal(exact);
+L0159 |     assert.equal(result.accepted.find((item) => item.answer)?.answer, "面议");
+L0160 |     assert.equal(result.accepted.find((item) => item.answer)?.status, "review");
+L0161 |     rejectsAnswer({ ...exact, options: [{ text: "Negotiable" }] });
+L0162 |     rejectsAnswer({ ...exact, options: [{ text: "面议" }, { text: "面议" }] });
+L0163 |   }
+L0164 | });
+L0165 | 
+L0166 | test("AI can reuse same-period expected starting salary without treating it as a minimum", () => {
+L0167 |   const input = { source: "fact", label: "期望起薪（月薪）", value: "月薪20000元" };
+L0168 |   assert.equal(proposal(input).accepted.find((item) => item.answer)?.answer, "月薪20000元");
+L0169 |   rejectsAnswer({ ...input, label: "最低期望起薪（月薪）" });
+L0170 |   rejectsAnswer({ ...input, label: "Previous starting salary" });
+L0171 | });
+
+========================================================================
+FILE: application-tracker-extension/test/session.test.js
+SHA256: ad1b7c42a85c7f5fc07e54282814fe6270bb0e253586d548ee0deb954f10da9e
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { scanPage, checkTarget, pageChanges } from "../src/assistant/session.js";
+L0004 | 
+L0005 | function installChrome(t, { frames, rejected = [], pageTypes = {}, enumerationFailed = false, scanError, scriptResult }) {
+L0006 |   const old = globalThis.chrome;
+L0007 |   globalThis.chrome = {
+L0008 |     tabs: { get: async () => ({ url: "https://main.example/apply", title: "申请表" }) },
+L0009 |     webNavigation: { getAllFrames: async () => { if (enumerationFailed) throw new Error("unavailable"); return frames; } },
+L0010 |     scripting: { executeScript: async ({ target }) => {
+L0011 |       const id = target.frameIds?.[0] ?? 0;
+L0012 |       if (scanError && id === 0) throw scanError;
+L0013 |       if (rejected.includes(id)) throw new Error("Cannot access https://private.example/?token=secret");
+L0014 |       if (scriptResult) return scriptResult;
+L0015 |       return [{ documentId: `doc-${id}`, result: { pageType: pageTypes[id] || "form", fields: [{ fieldId: "f1", groupId: "g1", label: "姓名" }] } }];
+L0016 |     } }
+L0017 |   };
+L0018 |   t.after(() => { if (old === undefined) delete globalThis.chrome; else globalThis.chrome = old; });
+L0019 | }
+L0020 | 
+L0021 | test("scan records failed child frame IDs and origins without query tokens or raw errors", async (t) => {
+L0022 |   installChrome(t, { frames: [{ frameId: 0, url: "https://main.example/apply" }, { frameId: 2, url: "https://embedded.example:8443/form?token=secret#value" }, { frameId: 4, url: "about:blank" }], rejected: [2, 4] });
+L0023 |   const snapshot = await scanPage(7);
+L0024 |   assert.deepEqual(snapshot.coverage, { scanned: 1, total: 3, failed: 2, unknown: false });
+L0025 |   assert.deepEqual(snapshot.failedFrames.map(({ frameId, origin }) => ({ frameId, origin })), [{ frameId: 2, origin: "https://embedded.example:8443" }, { frameId: 4, origin: "" }]);
+L0026 |   assert.ok(!JSON.stringify(snapshot).includes("secret"));
+L0027 |   assert.equal(snapshot.fields[0].fieldId, "doc-0:f1");
+L0028 | });
+L0029 | 
+L0030 | test("a successfully granted child frame joins the preview with its own document identity", async (t) => {
+L0031 |   installChrome(t, { frames: [{ frameId: 0, url: "https://main.example/apply" }, { frameId: 2, url: "https://embedded.example/form" }], pageTypes: { 0: "unknown", 2: "application" } });
+L0032 |   const snapshot = await scanPage(7);
+L0033 |   assert.equal(snapshot.pageType, "application");
+L0034 |   assert.deepEqual(snapshot.failedFrames, []);
+L0035 |   assert.deepEqual(snapshot.fields.map((field) => field.fieldId), ["doc-0:f1", "doc-2:f1"]);
+L0036 | });
+L0037 | 
+L0038 | test("frame enumeration failure retains main page scan and unknown coverage", async (t) => {
+L0039 |   installChrome(t, { enumerationFailed: true });
+L0040 |   const snapshot = await scanPage(7);
+L0041 |   assert.deepEqual(snapshot.coverage, { scanned: 1, total: 1, failed: 0, unknown: true });
+L0042 |   assert.deepEqual(snapshot.failedFrames, []);
+L0043 | });
+L0044 | 
+L0045 | test("main frame permission failure offers only the bound site's origin without raw browser errors", async (t) => {
+L0046 |   installChrome(t, { frames: [{ frameId: 0, url: "https://main.example/apply" }], scanError: new Error("Cannot access contents of url https://private.example/?token=secret. Extension manifest must request permission to access this host.") });
+L0047 |   await assert.rejects(scanPage(7), (error) => {
+L0048 |     assert.equal(error.code, "PAGE_ACCESS_REQUIRED"); assert.equal(error.origin, "https://main.example"); assert.equal(error.tabId, 7);
+L0049 |     assert.match(error.message, /允许读取此站点/); assert.ok(!error.message.includes("secret"));
+L0050 |     return true;
+L0051 |   });
+L0052 | });
+L0053 | 
+L0054 | test("a scan script exception is not described as missing host permission", async (t) => {
+L0055 |   installChrome(t, { frames: [{ frameId: 0 }], scanError: new TypeError("Cannot read property at https://private.example/?token=secret") });
+L0056 |   await assert.rejects(scanPage(7), (error) => error.code === "PAGE_SCAN_FAILED" && !error.message.includes("secret") && !error.message.includes("允许"));
+L0057 | });
+L0058 | 
+L0059 | test("navigation during injection is reported separately from permissions", async (t) => {
+L0060 |   installChrome(t, { frames: [{ frameId: 0 }], scanError: new Error("No frame with id 0 in tab 7.") });
+L0061 |   await assert.rejects(scanPage(7), (error) => error.code === "PAGE_CHANGED" && /加载完成/.test(error.message));
+L0062 | });
+L0063 | 
+L0064 | test("missing browser document identity is distinguished from a scan failure", async (t) => {
+L0065 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ result: { fields: [] } }] });
+L0066 |   await assert.rejects(scanPage(7), (error) => error.code === "PAGE_DOCUMENT_UNAVAILABLE" && /更新浏览器/.test(error.message));
+L0067 | });
+L0068 | 
+L0069 | test("an invalid scan response cannot become an empty successful preview", async (t) => {
+L0070 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ documentId: "doc-0", result: {} }] });
+L0071 |   await assert.rejects(scanPage(7), (error) => error.code === "PAGE_SCAN_FAILED");
+L0072 | });
+L0073 | 
+L0074 | test("empty bridge replies have their own error code", async (t) => {
+L0075 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ documentId: "doc-0" }] });
+L0076 |   await assert.rejects(scanPage(7), (error) => error.code === "BRIDGE_NO_RESULT");
+L0077 | });
+L0078 | 
+L0079 | test("bridge scan diagnostics expose only whitelisted stage, type and environment", async (t) => {
+L0080 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ documentId: "doc-0", result: { status: "failed", code: "BRIDGE_EXCEPTION", stage: "init", errorName: "TypeError", secureContext: false, message: "private-token", stack: "private-field" } }] });
+L0081 |   await assert.rejects(scanPage(7), (error) => error.code === "BRIDGE_EXCEPTION" && /初始化.*TypeError.*非安全页面/.test(error.message) && !/private-/.test(error.message));
+L0082 | });
+L0083 | 
+L0084 | test("unknown bridge diagnostic strings cannot leak through the session error", async (t) => {
+L0085 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ documentId: "doc-0", result: { status: "failed", code: "BRIDGE_EXCEPTION", stage: "private-token", errorName: "private-token", secureContext: "private-token" } }] });
+L0086 |   await assert.rejects(scanPage(7), (error) => error.code === "BRIDGE_EXCEPTION" && /未知阶段.*Error.*未知环境/.test(error.message) && !error.message.includes("private-token"));
+L0087 | });
+L0088 | 
+L0089 | const savedSnapshot = () => ({ tabId: 7, url: "https://main.example/apply", title: "申请表", frames: [{ frameId: 0, documentId: "doc-0", token: "token", scanId: "scan" }] });
+L0090 | test("ping initialization failure is not mislabeled as an expired snapshot", async (t) => {
+L0091 |   installChrome(t, { scriptResult: [{ documentId: "doc-0", result: { status: "failed", code: "BRIDGE_EXCEPTION", stage: "init", errorName: "TypeError", secureContext: false } }] });
+L0092 |   await assert.rejects(checkTarget(savedSnapshot()), (error) => error.code === "BRIDGE_EXCEPTION" && /初始化/.test(error.message));
+L0093 | });
+L0094 | test("ping empty replies keep the explicit no-result code", async (t) => {
+L0095 |   installChrome(t, { scriptResult: [{ documentId: "doc-0" }] });
+L0096 |   await assert.rejects(checkTarget(savedSnapshot()), (error) => error.code === "BRIDGE_NO_RESULT");
+L0097 | });
+L0098 | test("changes empty replies are not reduced to a generic page-change error", async (t) => {
+L0099 |   installChrome(t, { scriptResult: [{ documentId: "doc-0" }] });
+L0100 |   await assert.rejects(pageChanges(savedSnapshot()), (error) => error.code === "BRIDGE_NO_RESULT");
+L0101 | });
+L0102 | test("changes preserve sanitized diagnostic categories", async (t) => {
+L0103 |   installChrome(t, { scriptResult: [{ documentId: "doc-0", result: { status: "failed", code: "BRIDGE_EXCEPTION", stage: "describe", errorName: "TypeError", secureContext: false, message: "private-token" } }] });
+L0104 |   await assert.rejects(pageChanges(savedSnapshot()), (error) => error.code === "BRIDGE_EXCEPTION" && /字段描述/.test(error.message) && !error.message.includes("private-token"));
+L0105 | });
+L0106 | test("an expected busy scan has a distinct retry message", async (t) => {
+L0107 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ documentId: "doc-0", result: { status: "skipped", code: "BRIDGE_BUSY" } }] });
+L0108 |   await assert.rejects(scanPage(7), (error) => error.code === "BRIDGE_BUSY" && /稍后/.test(error.message));
+L0109 | });
+L0110 | test("an expired changes snapshot retains its explicit stale code", async (t) => {
+L0111 |   installChrome(t, { scriptResult: [{ documentId: "doc-0", result: { status: "failed", code: "SNAPSHOT_STALE" } }] });
+L0112 |   await assert.rejects(pageChanges(savedSnapshot()), (error) => error.code === "SNAPSHOT_STALE");
+L0113 | });
+L0114 | test("malformed changes results cannot produce NaN counts or invalid field IDs", async (t) => {
+L0115 |   installChrome(t, { scriptResult: [{ documentId: "doc-0", result: { added: -1, changed: [null] } }] });
+L0116 |   await assert.rejects(pageChanges(savedSnapshot()), (error) => error.code === "PAGE_SCAN_FAILED");
+L0117 | });
+
+========================================================================
+FILE: application-tracker-extension/test/sourceDetection.test.js
 SHA256: 6dc1410f9ac3b2092a73194b24afa4b2529d0d26bf3ec2f5ef9ba350cf595d8e
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { detectSourceFromUrl, isMokaUrl } from "../src/sourceDetection.js";
+L0004 | 
+L0005 | test("detectSourceFromUrl maps LinkedIn URLs", () => {
+L0006 |   assert.equal(detectSourceFromUrl("https://www.linkedin.com/jobs/view/123"), "linkedin");
+L0007 | });
+L0008 | 
+L0009 | test("detectSourceFromUrl maps JobsDB URLs", () => {
+L0010 |   assert.equal(detectSourceFromUrl("https://hk.jobsdb.com/job/123"), "jobsdb");
+L0011 | });
+L0012 | 
+L0013 | test("detectSourceFromUrl maps CTgoodjobs URLs", () => {
+L0014 |   assert.equal(detectSourceFromUrl("https://www.ctgoodjobs.hk/job/123"), "ctgoodjobs");
+L0015 |   assert.equal(detectSourceFromUrl("https://ctgoodjobs.hk/job/123"), "ctgoodjobs");
+L0016 | });
+L0017 | 
+L0018 | test("detectSourceFromUrl maps BOSS URLs", () => {
+L0019 |   assert.equal(detectSourceFromUrl("https://www.zhipin.com/job_detail/123"), "boss");
+L0020 |   assert.equal(detectSourceFromUrl("https://www.bosszhipin.com/job_detail/123"), "boss");
+L0021 | });
+L0022 | 
+L0023 | test("detectSourceFromUrl defaults unknown or invalid URLs to company portal", () => {
+L0024 |   assert.equal(detectSourceFromUrl("https://careers.example.com/job/123"), "company_portal");
 L0025 |   assert.equal(detectSourceFromUrl("not a url"), "company_portal");
 L0026 |   assert.equal(detectSourceFromUrl(""), "company_portal");
 L0027 | });

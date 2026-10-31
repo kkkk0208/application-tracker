@@ -1,7 +1,112 @@
 
 ========================================================================
-FILE: application-tracker-extension/test/panelView.test.js (continued)
+FILE: application-tracker-extension/test/mokaJobExtractor.test.js (continued)
+SHA256: 20d7d786987dcf007df91759f56c3777529fcd1d930fe848b9f96605e6221c35
+L0020 |     role: "Graduate Analyst",
+L0021 |     base: "Hong Kong"
+L0022 |   });
+L0023 | });
+L0024 | 
+L0025 | test("generic job extraction derives company from a Moka custom-domain recruitment title", () => {
+L0026 |   assert.deepEqual(fields({
+L0027 |     documentTitle: "申万菱信基金管理有限公司-招聘",
+L0028 |     headings: ["职位申请", "量化研究员"],
+L0029 |     siteCandidates: { base: ["上海市"] }
+L0030 |   }), {
+L0031 |     company: "申万菱信基金管理有限公司",
+L0032 |     role: "量化研究员",
+L0033 |     base: "上海市"
+L0034 |   });
+L0035 | });
+L0036 | 
+L0037 | test("generic job extraction ignores generic Moka headings", () => {
+L0038 |   assert.deepEqual(fields({
+L0039 |     documentTitle: "Moka",
+L0040 |     headings: ["职位详情", "申请职位"]
+L0041 |   }), {
+L0042 |     company: "",
+L0043 |     role: "",
+L0044 |     base: ""
+L0045 |   });
+L0046 | });
+L0047 | 
+L0048 | test("generic job extraction prefers a Moka candidate-center application role over campus navigation", () => {
+L0049 |   assert.deepEqual(fields({
+L0050 |     documentTitle: "中微公司 - 校园招聘",
+L0051 |     siteCandidates: { company: ["中微公司"], role: ["2027届-财务专员（上海）", "校园"] },
+L0052 |     headings: ["投递记录"]
+L0053 |   }), {
+L0054 |     company: "中微公司",
+L0055 |     role: "2027届-财务专员（上海）",
+L0056 |     base: ""
+L0057 |   });
+L0058 | });
+L0059 | 
+L0060 | test("generic job extraction does not turn Moka campus recruitment into a role", () => {
+L0061 |   assert.deepEqual(fields({
+L0062 |     documentTitle: "中微公司 - 校园招聘",
+L0063 |     siteCandidates: { company: ["中微公司"], role: ["校园", "校园招聘"] }
+L0064 |   }), {
+L0065 |     company: "中微公司",
+L0066 |     role: "",
+L0067 |     base: ""
+L0068 |   });
+L0069 | });
+
+========================================================================
+FILE: application-tracker-extension/test/optionMatch.test.js
+SHA256: 4bd41e432b933c828b760f1e358fba5ed2a260ed46ea02f16a209e1f2a9b9083
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { optionMatch } from "../src/assistant/optionMatch.js";
+L0004 | import { OPTION_MATCH_CASES } from "./fixtures/optionMatchCases.js";
+L0005 | import { pageBridge } from "../src/assistant/pageBridge.js";
+L0006 | 
+L0007 | for (const fixture of OPTION_MATCH_CASES) {
+L0008 |   test(`optionMatch: ${fixture.name}`, () => {
+L0009 |     const before = JSON.stringify(fixture.options);
+L0010 |     assert.equal(optionMatch(fixture.options, fixture.value, fixture.context), fixture.expectedIndex < 0 ? null : fixture.options[fixture.expectedIndex]);
+L0011 |     assert.equal(JSON.stringify(fixture.options), before);
+L0012 |   });
+L0013 | }
+L0014 | 
+L0015 | test("optionMatch can be serialized without external variables", () => {
+L0016 |   const copied = Function(`return (${optionMatch.toString()})`)();
+L0017 |   for (const fixture of OPTION_MATCH_CASES) assert.equal(copied(fixture.options, fixture.value, fixture.context), fixture.expectedIndex < 0 ? null : fixture.options[fixture.expectedIndex]);
+L0018 | });
+L0019 | 
+L0020 | test("pageBridge contains the same option matcher and passes all shared cases", () => {
+L0021 |   const source = pageBridge.toString();
+L0022 |   const start = source.indexOf("function optionMatch(");
+L0023 |   assert.ok(start >= 0, "The injected bridge needs its self-contained matcher");
+L0024 |   const ending = /\n[ \t]*return unique\(matches\);[ \t]*\r?\n[ \t]*}/.exec(source.slice(start));
+L0025 |   assert.ok(ending, "The inline matcher must have its final unique-match return");
+L0026 |   const end = start + ending.index + ending[0].length;
+L0027 |   const inlineSource = source.slice(start, end);
+L0028 |   assert.equal(inlineSource.replace(/\s+/g, ""), optionMatch.toString().replace(/\s+/g, ""));
+L0029 |   const inline = Function(`return (${inlineSource})`)();
+L0030 |   for (const fixture of OPTION_MATCH_CASES) assert.equal(inline(fixture.options, fixture.value, fixture.context), fixture.expectedIndex < 0 ? null : fixture.options[fixture.expectedIndex], fixture.name);
+L0031 | });
+
+========================================================================
+FILE: application-tracker-extension/test/panelView.test.js
 SHA256: 19762b2bf297a02fe7fd231edd218c0a85cb641127bfa9dc618f97a7a1438409
+L0001 | import test from "node:test";
+L0002 | import assert from "node:assert/strict";
+L0003 | import { groupOf, buildPanelView, detectPageLanguage } from "../src/assistant/panelView.js";
+L0004 | const item = (extra = {}) => ({ fieldId: "f", supported: true, value: "", answer: "", entityId: "self", kind: "text", type: "text", labelSource: "label", status: "missing", constraints: {}, ...extra });
+L0005 | test("panel grouping preserves existing website contents before other rules", () => assert.equal(groupOf(item({ value: "saved", supported: false })), "filled"));
+L0006 | test("panel grouping directs unsupported controls to the website", () => assert.equal(groupOf(item({ supported: false })), "web"));
+L0007 | test("panel grouping brings an unsuccessful operation to attention until undone", () => {
+L0008 |   assert.equal(groupOf(item(), { status: "failed" }), "attention");
+L0009 |   assert.equal(groupOf(item(), { status: "failed", undone: true }), "optional");
+L0010 | });
+L0011 | test("panel grouping brings reviews, uncertain labels, invalid answers and unknown subjects to attention", () => {
+L0012 |   for (const extra of [{ status: "review" }, { labelSource: "none" }, { entityId: "education.unknown" }, { type: "email" }]) assert.equal(groupOf(item({ answer: "test", status: "ready", ...extra })), "attention");
+L0013 | });
+L0014 | test("panel grouping collapses reliable fillable answers", () => assert.equal(groupOf(item({ answer: "answer", status: "ready" })), "ready"));
+L0015 | test("panel grouping keeps every unanswered question together, answers needing a glance separate", () => {
+L0016 |   assert.equal(groupOf(item({ constraints: { required: true } })), "optional");
 L0017 |   assert.equal(groupOf(item({ entityId: "education.unknown" }), null, [{ entityId: "education.master" }]), "optional");
 L0018 |   assert.equal(groupOf(item({ entityId: "education.unknown", answer: "x", status: "ready" })), "attention");
 L0019 | });
@@ -1093,182 +1198,259 @@ L0069 | });
 
 ========================================================================
 FILE: application-tracker-extension/test/salaryMatch.test.js
-SHA256: 98cfd819219190b4f79d9eb26ba349e248acb961aae08a9775b174983ccd71f8
+SHA256: 91032e8cd98a09bea6ff4e0b7f3f67d1e77cb2524c65f002804e4fa551615d9e
 L0001 | import test from "node:test";
 L0002 | import assert from "node:assert/strict";
 L0003 | import { isSalaryField, isDirectSalaryQuestion, salaryAnswerFor, salaryQuestionsCompatible } from "../src/assistant/salaryMatch.js";
 L0004 | import { pageFacts, preparePlan, scopeFor, acceptAiItems, MEMORY_SCOPE_VERSION } from "../src/assistant/planner.js";
-L0005 | 
-L0006 | const url = "https://salary.example/apply?job=one";
-L0007 | const field = (label = "期望薪资", { type = "text", salaryUnit = "", kind = "text", ...extra } = {}) => ({
-L0008 |   fieldId: "salary", groupId: "page", section: "基本信息", group: "", label, labelSource: "label", supported: true, value: "", type, kind,
-L0009 |   constraints: { salaryUnit }, options: [], ...extra
-L0010 | });
-L0011 | const facts = (value) => pageFacts({ commonAnswers: { expectedSalary: { zh: value } } }, "zh");
-L0012 | const plan = (item, value = "", memories = []) => preparePlan({ fields: [item], url }, value ? facts(value) : [], memories, "zh")[0];
-L0013 | const memory = (question, answer, extra = {}) => ({ id: "m", question, answer, confirmed: true, language: "zh", entityId: "self", scope: "global", scopeVersion: MEMORY_SCOPE_VERSION, updatedAt: 1, ...extra });
-L0014 | const denied = (item, value, reason) => { const result = salaryAnswerFor(item, value); assert.equal(result.ok, false, value); if (reason) assert.match(result.reason, reason); return result; };
-L0015 | 
-L0016 | test("salary detection is shared but only clear salary titles gain direct matching", () => {
-L0017 |   for (const label of ["期望日薪", "时薪", "Expected salary", "Hourly pay", "底薪", "总包", "期望薪资（税前年薪，万元）"]) {
-L0018 |     assert.equal(isSalaryField(field(label)), true, label);
-L0019 |     assert.equal(isDirectSalaryQuestion(label), true, label);
-L0020 |   }
-L0021 |   assert.equal(isSalaryField(field("金额", { salaryUnit: "万元/年" })), true);
-L0022 |   for (const label of ["父亲薪资", "过往薪资", "Current salary", "是否接受薪酬", "期望薪资（推荐人的，必填）"]) assert.equal(isDirectSalaryQuestion(label), false, label);
-L0023 | });
-L0024 | 
-L0025 | test("salary period comes from the label and supports year month week day and hour", () => {
-L0026 |   for (const label of ["期望年薪", "期望周薪", "期望日薪", "时薪"]) denied(field(label), "税前月薪20000元", /网页要求/);
-L0027 |   for (const [label, value] of [["期望年薪", "年薪300000元"], ["期望月薪", "月薪20000元"], ["期望周薪", "周薪5000元"], ["期望日薪", "日薪200元"], ["时薪", "时薪30元"]]) assert.equal(salaryAnswerFor(field(label), value).ok, true, label);
-L0028 | });
-L0029 | 
-L0030 | test("public salary-unit metadata participates even when the label has no units", () => {
-L0031 |   denied(field("期望薪资", { salaryUnit: "税前 万元/年" }), "税前月薪20000元", /网页要求年薪/);
-L0032 |   denied(field("期望薪资", { salaryUnit: "HKD per month" }), "税前月薪20000元", /币种/);
-L0033 |   assert.equal(salaryAnswerFor(field("期望薪资", { salaryUnit: "到手 元/天" }), "实发日薪200元").ok, true);
-L0034 |   denied(field("期望薪资", { salaryUnit: "税前 元/天" }), "到手日薪200元", /税前|税后/);
-L0035 | });
-L0036 | 
-L0037 | test("missing salary terms report the precise information needed", () => {
-L0038 |   denied(field("期望年薪"), "30万", /没写是年薪、月薪/);
-L0039 |   denied(field("期望年薪（税前）"), "年薪30万", /没写税前或税后/);
-L0040 |   denied(field("期望年薪（HKD）"), "年薪30万元", /币种/);
-L0041 |   denied(field("期望年薪（万元）"), "年薪30", /没写金额单位/);
-L0042 | });
-L0043 | 
-L0044 | test("k w W and Chinese scales are explicit units and are never silently converted", () => {
-L0045 |   for (const value of ["年薪25k", "年薪30w", "月薪2.5W"]) denied(field("期望薪资", { salaryUnit: value.startsWith("月") ? "元/月" : "元/年" }), value, /不换算金额单位/);
-L0046 |   assert.equal(salaryAnswerFor(field("期望年薪", { type: "number", salaryUnit: "千/年" }), "年薪25k").answer, "25");
-L0047 |   assert.equal(salaryAnswerFor(field("期望年薪", { type: "number", salaryUnit: "万/年" }), "年薪30w").answer, "30");
-L0048 |   assert.equal(salaryAnswerFor(field("期望月薪", { type: "number", salaryUnit: "万/月" }), "2.5W/月").answer, "2.5");
-L0049 |   denied(field("期望年薪", { type: "number", salaryUnit: "万元/年" }), "年薪30M", /单位/);
-L0050 | });
-L0051 | 
-L0052 | test("ambiguous currency symbols and generic yuan do not establish a specific currency", () => {
-L0053 |   denied(field("期望月薪（HKD）"), "月薪20000元", /币种/);
-L0054 |   denied(field("期望月薪（CNY）"), "$20000 per month", /币种符号/);
-L0055 |   denied(field("期望月薪（HKD）"), "¥20000/月", /币种符号/);
-L0056 |   denied(field("期望月薪（USD）"), "HKD20000 per month", /USD|HKD/);
-L0057 |   denied(field("期望月薪", { type: "number", salaryUnit: "$/月" }), "$20000/月", /币种符号/);
-L0058 |   assert.equal(salaryAnswerFor(field("期望月薪", { type: "number", salaryUnit: "HKD per month" }), "HK$30,000 per month").answer, "30000");
-L0059 | });
-L0060 | 
-L0061 | test("gross net take-home and actual-paid tax aliases agree without changing the amount", () => {
-L0062 |   for (const value of ["税后月薪20000元", "到手月薪20000元", "实发月薪20000元", "net monthly salary 20000元"]) assert.equal(salaryAnswerFor(field("期望月薪（税后，元）"), value).ok, true, value);
-L0063 |   denied(field("期望月薪（税前，元）"), "到手月薪20000元", /税前|税后/);
-L0064 |   denied(field("期望月薪（税后，元）"), "gross monthly salary 20000元", /税前|税后/);
-L0065 | });
-L0066 | 
-L0067 | test("package base bonus and salary-count qualifications cannot disappear during matching", () => {
-L0068 |   for (const [label, value] of [["期望年薪（总包，万元）", "底薪年薪30万元"], ["期望年薪（base，万元）", "总包年薪30万元"],
-L0069 |     ["期望年薪（含奖金，万元）", "不含奖金年薪30万元"], ["期望年薪（13薪，万元）", "年薪30万元12薪"], ["期望年薪（13薪，万元）", "年薪30万元"]]) denied(field(label), value, /口径|几薪/);
-L0070 |   denied(field("期望年薪"), "底薪年薪30万元", /网页未注明总包或底薪/);
-L0071 |   const same = field("期望年薪（底薪，13薪，万元）", { type: "number" });
-L0072 |   assert.equal(salaryAnswerFor(same, "底薪年薪30万元13薪").answer, "30");
-L0073 | });
-L0074 | 
-L0075 | test("one salary range never supplies both minimum and maximum scalar answers", () => {
-L0076 |   for (const label of ["最低期望年薪（万元）", "最高期望年薪（万元）"]) denied(field(label), "15-20万元/年", /最低或最高/);
-L0077 |   const item = field("最低期望年薪（万元）", { type: "number" });
-L0078 |   const result = salaryAnswerFor(item, "15", { question: "最低期望年薪（万元）" });
-L0079 |   assert.equal(result.ok, true); assert.equal(result.answer, "15");
-L0080 |   denied(field("期望年薪（万元）", { type: "number" }), "15-20万元/年", /单个可解析金额/);
-L0081 | });
-L0082 | 
-L0083 | test("exact negotiable answers remain reviewable text and never become numeric input", () => {
-L0084 |   for (const value of ["面议", "Negotiable", "negotiable"]) {
-L0085 |     const item = field("期望薪资（税前年薪，万元）");
-L0086 |     assert.equal(salaryAnswerFor(item, value).ok, true);
-L0087 |     assert.equal(plan(item, value).answer, value);
-L0088 |     assert.equal(plan(item, value).status, "review");
-L0089 |     denied({ ...item, type: "number" }, value, /数字输入框不能/);
-L0090 |   }
-L0091 |   denied(field(), "面议，另加奖金", /口径|可核对/);
-L0092 | });
-L0093 | 
-L0094 | test("numeric salary output strips known units only from one compatible amount", () => {
-L0095 |   const annual = field("期望薪资（税前年薪，万元）", { type: "number" });
-L0096 |   assert.equal(salaryAnswerFor(annual, "税前年薪30万元").answer, "30");
-L0097 |   const monthly = field("Expected salary (gross)", { type: "number", salaryUnit: "HKD per month" });
-L0098 |   assert.equal(salaryAnswerFor(monthly, "gross HKD30,000 per month").answer, "30000");
-L0099 |   denied(annual, "税前年薪30万元，补贴1万元", /单个可解析金额/);
-L0100 |   denied(field("期望薪资", { type: "number" }), "20000", /网页未注明薪资周期/);
-L0101 |   denied(field("期望年薪", { type: "number" }), "年薪30万", /网页未注明金额单位/);
-L0102 |   denied(field("期望年薪", { type: "number", salaryUnit: "万/年" }), "USD30万/年", /网页未注明币种/);
-L0103 | });
-L0104 | 
-L0105 | test("preparePlan uses complete qualified salary facts for text and numeric fields", () => {
-L0106 |   const text = field("期望薪资（税前年薪，万元）");
-L0107 |   const typed = plan(text, "税前年薪30万元");
-L0108 |   assert.equal(typed.answer, "税前年薪30万元"); assert.equal(typed.status, "review");
-L0109 |   const numeric = plan({ ...text, type: "number" }, "税前年薪30万元");
-L0110 |   assert.equal(numeric.answer, "30"); assert.equal(numeric.status, "review");
-L0111 |   const missing = plan(text, "30万");
-L0112 |   assert.equal(missing.answer, ""); assert.match(missing.reason, /没写是年薪、月薪/);
-L0113 |   for (const label of ["父亲薪资", "过往薪资", "Current salary", "是否接受薪酬", "期望薪资（推荐人的，必填）"]) assert.equal(plan(field(label), "税前年薪30万元").answer, "", label);
-L0114 | });
-L0115 | 
-L0116 | test("local salary memories and cross-job suggestions share guard output and preserve stored content", () => {
-L0117 |   const item = field("期望薪资（税前）", { type: "number", salaryUnit: "万元/年" });
-L0118 |   const same = memory("期望薪资（税前，万元/年）", "税前年薪30万元");
-L0119 |   const snapshot = JSON.stringify(same);
-L0120 |   assert.equal(plan(item, "", [same]).answer, "30");
-L0121 |   assert.equal(JSON.stringify(same), snapshot, "matching never rewrites the user's memory");
-L0122 |   const elsewhere = { ...same, scope: scopeFor("https://other.example/job=two") };
-L0123 |   const offered = plan(item, "", [elsewhere]);
-L0124 |   assert.equal(offered.answer, ""); assert.equal(offered.selected, false); assert.equal(offered.memorySuggestion?.answer, "30");
-L0125 |   const mismatched = memory("期望月薪（税前，元）", "20000", { scope: elsewhere.scope });
-L0126 |   const rejected = plan(item, "", [mismatched]);
-L0127 |   assert.equal(rejected.answer, ""); assert.equal(rejected.memorySuggestion, undefined); assert.match(rejected.reason, /网页要求年薪/);
-L0128 | });
-L0129 | 
-L0130 | test("source question and saved unit metadata cannot contradict the actual answer", () => {
-L0131 |   const item = field("期望年薪（税前，万元）");
-L0132 |   const result = salaryAnswerFor(item, "税后年薪30万元", { question: "期望年薪（税前，万元）" });
-L0133 |   assert.equal(result.ok, false); assert.match(result.reason, /税前或税后口径有冲突/);
-L0134 |   assert.equal(salaryQuestionsCompatible(field("期望年薪"), "期望月薪").ok, false);
-L0135 |   const m = memory("期望薪资", "30", { constraints: { salaryUnit: "税前 万元/年" } });
-L0136 |   assert.equal(plan({ ...item, type: "number" }, "", [m]).answer, "30");
-L0137 | });
-L0138 | 
-L0139 | test("generic pay questions and salary account fields keep their unrelated confirmed memories", () => {
-L0140 |   for (const [label, answer] of [["Do you pay tuition fees?", "Yes"], ["How do you pay for travel?", "By company card"], ["Is salary negotiable?", "Yes"], ["是否接受薪酬方案", "是"], ["工资卡号", "123456"], ["薪资发放账号", "123456"], ["Salary bank account number", "123456"]]) {
-L0141 |     assert.equal(isSalaryField(field(label)), false, label);
-L0142 |     assert.equal(plan(field(label), "", [memory(label, answer)]).answer, answer, label);
-L0143 |   }
-L0144 |   assert.equal(isSalaryField(field("Hourly pay")), true);
-L0145 |   assert.equal(isSalaryField(field("Expected pay")), true);
-L0146 | });
-L0147 | 
-L0148 | test("a generic yuan marker is preserved without treating it as USD HKD or CNY", () => {
-L0149 |   for (const item of [field("期望年薪（元）"), field("期望年薪", { salaryUnit: "元/年" })]) {
-L0150 |     denied(item, "USD30000 per year", /币种/);
-L0151 |     denied(item, "HKD30000 per year", /币种/);
-L0152 |   }
-L0153 |   const numeric = field("期望年薪", { type: "number", salaryUnit: "万元/年" });
-L0154 |   assert.equal(salaryAnswerFor(numeric, "年薪30万元").answer, "30");
-L0155 |   denied(numeric, "CNY30万/年", /币种/);
-L0156 |   for (const label of ["Expected salary (HK$ per month)", "Expected salary (US$ per year)"]) assert.equal(isDirectSalaryQuestion(label), true, label);
-L0157 | });
-L0158 | 
-L0159 | test("legacy AI option proposals cannot bypass salary units or choose an unrelated interval", () => {
-L0160 |   const item = field("期望年薪", { kind: "select", type: "select-one", salaryUnit: "万元/年", options: [{ id: "30", text: "30万元/年" }, { id: "40", text: "40万元/年" }] });
-L0161 |   const source = facts("30万元/年");
-L0162 |   const prepared = preparePlan({ fields: [item], url }, source, [], "zh")[0];
-L0163 |   const proposal = (optionId) => ({ fieldId: prepared.fieldId, entityId: prepared.entityId, kind: "option", optionId, factIds: ["common_answer.expectedSalary.zh"] });
-L0164 |   assert.equal(acceptAiItems({ items: [proposal("30")] }, [prepared], source).accepted[0]?.answer, "30万元/年");
-L0165 |   assert.equal(acceptAiItems({ items: [proposal("40")] }, [prepared], source).accepted.length, 0);
-L0166 |   assert.equal(acceptAiItems({ items: [proposal("30")] }, [prepared], facts("20000元/月")).accepted.length, 0);
-L0167 |   const ranges = { ...prepared, options: [{ id: "a", text: "10-20万元/年" }, { id: "b", text: "20-30万元/年" }] };
-L0168 |   assert.equal(acceptAiItems({ items: [proposal("a")] }, [ranges], facts("20万元/年")).accepted.length, 0);
-L0169 |   const prose = { ...prepared, kind: "textarea", type: "textarea", narrative: true, options: [] };
-L0170 |   assert.equal(acceptAiItems({ items: [{ ...proposal(null), kind: "draft", text: "虚构的100万美元" }] }, [prose], source).accepted.length, 0);
-L0171 | });
+L0005 | import { finalizePreview } from "../src/assistant/preview.js";
+L0006 | 
+L0007 | const url = "https://salary.example/apply?job=one";
+L0008 | const field = (label = "期望薪资", { type = "text", salaryUnit = "", kind = "text", ...extra } = {}) => ({
+L0009 |   fieldId: "salary", groupId: "page", section: "基本信息", group: "", label, labelSource: "label", supported: true, value: "", type, kind,
+L0010 |   constraints: { salaryUnit }, options: [], ...extra
+L0011 | });
+L0012 | const facts = (value) => pageFacts({ commonAnswers: { expectedSalary: { zh: value } } }, "zh");
+L0013 | const plan = (item, value = "", memories = []) => preparePlan({ fields: [item], url }, value ? facts(value) : [], memories, "zh")[0];
+L0014 | const memory = (question, answer, extra = {}) => ({ id: "m", question, answer, confirmed: true, language: "zh", entityId: "self", scope: "global", scopeVersion: MEMORY_SCOPE_VERSION, updatedAt: 1, ...extra });
+L0015 | const denied = (item, value, reason) => { const result = salaryAnswerFor(item, value); assert.equal(result.ok, false, value); if (reason) assert.match(result.reason, reason); return result; };
+L0016 | 
+L0017 | test("salary detection is shared but only clear salary titles gain direct matching", () => {
+L0018 |   for (const label of ["期望日薪", "时薪", "Expected salary", "Hourly pay", "底薪", "总包", "期望薪资（税前年薪，万元）"]) {
+L0019 |     assert.equal(isSalaryField(field(label)), true, label);
+L0020 |     assert.equal(isDirectSalaryQuestion(label), true, label);
+L0021 |   }
+L0022 |   assert.equal(isSalaryField(field("金额", { salaryUnit: "万元/年" })), true);
+L0023 |   for (const label of ["父亲薪资", "过往薪资", "Current salary", "是否接受薪酬", "期望薪资（推荐人的，必填）"]) assert.equal(isDirectSalaryQuestion(label), false, label);
+L0024 | });
+L0025 | 
+L0026 | test("salary period comes from the label and supports year month week day and hour", () => {
+L0027 |   for (const label of ["期望年薪", "期望周薪", "期望日薪", "时薪"]) denied(field(label), "税前月薪20000元", /网页要求/);
+L0028 |   for (const [label, value] of [["期望年薪", "年薪300000元"], ["期望月薪", "月薪20000元"], ["期望周薪", "周薪5000元"], ["期望日薪", "日薪200元"], ["时薪", "时薪30元"]]) assert.equal(salaryAnswerFor(field(label), value).ok, true, label);
+L0029 | });
+L0030 | 
+L0031 | test("public salary-unit metadata participates even when the label has no units", () => {
+L0032 |   denied(field("期望薪资", { salaryUnit: "税前 万元/年" }), "税前月薪20000元", /网页要求年薪/);
+L0033 |   denied(field("期望薪资", { salaryUnit: "HKD per month" }), "税前月薪20000元", /币种/);
+L0034 |   assert.equal(salaryAnswerFor(field("期望薪资", { salaryUnit: "到手 元/天" }), "实发日薪200元").ok, true);
+L0035 |   denied(field("期望薪资", { salaryUnit: "税前 元/天" }), "到手日薪200元", /税前|税后/);
+L0036 | });
+L0037 | 
+L0038 | test("missing salary terms report the precise information needed", () => {
+L0039 |   denied(field("期望年薪"), "30万", /没写是年薪、月薪/);
+L0040 |   denied(field("期望年薪（税前）"), "年薪30万", /没写税前或税后/);
+L0041 |   denied(field("期望年薪（HKD）"), "年薪30万元", /币种/);
+L0042 |   denied(field("期望年薪（万元）"), "年薪30", /没写金额单位/);
+L0043 | });
+L0044 | 
+L0045 | test("k w W and Chinese scales are explicit units and are never silently converted", () => {
+L0046 |   for (const value of ["年薪25k", "年薪30w", "月薪2.5W"]) denied(field("期望薪资", { salaryUnit: value.startsWith("月") ? "元/月" : "元/年" }), value, /不换算金额单位/);
+L0047 |   assert.equal(salaryAnswerFor(field("期望年薪", { type: "number", salaryUnit: "千/年" }), "年薪25k").answer, "25");
+L0048 |   assert.equal(salaryAnswerFor(field("期望年薪", { type: "number", salaryUnit: "万/年" }), "年薪30w").answer, "30");
+L0049 |   assert.equal(salaryAnswerFor(field("期望月薪", { type: "number", salaryUnit: "万/月" }), "2.5W/月").answer, "2.5");
+L0050 |   denied(field("期望年薪", { type: "number", salaryUnit: "万元/年" }), "年薪30M", /单位/);
+L0051 | });
+L0052 | 
+L0053 | test("ambiguous currency symbols and generic yuan do not establish a specific currency", () => {
+L0054 |   denied(field("期望月薪（HKD）"), "月薪20000元", /币种/);
+L0055 |   denied(field("期望月薪（CNY）"), "$20000 per month", /币种符号/);
+L0056 |   denied(field("期望月薪（HKD）"), "¥20000/月", /币种符号/);
+L0057 |   denied(field("期望月薪（USD）"), "HKD20000 per month", /USD|HKD/);
+L0058 |   denied(field("期望月薪", { type: "number", salaryUnit: "$/月" }), "$20000/月", /币种符号/);
+L0059 |   assert.equal(salaryAnswerFor(field("期望月薪", { type: "number", salaryUnit: "HKD per month" }), "HK$30,000 per month").answer, "30000");
+L0060 | });
+L0061 | 
+L0062 | test("gross net take-home and actual-paid tax aliases agree without changing the amount", () => {
+L0063 |   for (const value of ["税后月薪20000元", "到手月薪20000元", "实发月薪20000元", "net monthly salary 20000元"]) assert.equal(salaryAnswerFor(field("期望月薪（税后，元）"), value).ok, true, value);
+L0064 |   denied(field("期望月薪（税前，元）"), "到手月薪20000元", /税前|税后/);
+L0065 |   denied(field("期望月薪（税后，元）"), "gross monthly salary 20000元", /税前|税后/);
+L0066 | });
+L0067 | 
+L0068 | test("package base bonus and salary-count qualifications cannot disappear during matching", () => {
+L0069 |   for (const [label, value] of [["期望年薪（总包，万元）", "底薪年薪30万元"], ["期望年薪（base，万元）", "总包年薪30万元"],
+L0070 |     ["期望年薪（含奖金，万元）", "不含奖金年薪30万元"], ["期望年薪（13薪，万元）", "年薪30万元12薪"], ["期望年薪（13薪，万元）", "年薪30万元"]]) denied(field(label), value, /口径|几薪/);
+L0071 |   denied(field("期望年薪"), "底薪年薪30万元", /网页未注明总包或底薪/);
+L0072 |   const same = field("期望年薪（底薪，13薪，万元）", { type: "number" });
+L0073 |   assert.equal(salaryAnswerFor(same, "底薪年薪30万元13薪").answer, "30");
+L0074 | });
+L0075 | 
+L0076 | test("one salary range never supplies both minimum and maximum scalar answers", () => {
+L0077 |   for (const label of ["最低期望年薪（万元）", "最高期望年薪（万元）"]) denied(field(label), "15-20万元/年", /最低或最高/);
+L0078 |   const item = field("最低期望年薪（万元）", { type: "number" });
+L0079 |   const result = salaryAnswerFor(item, "15", { question: "最低期望年薪（万元）" });
+L0080 |   assert.equal(result.ok, true); assert.equal(result.answer, "15");
+L0081 |   denied(field("期望年薪（万元）", { type: "number" }), "15-20万元/年", /单个可解析金额/);
+L0082 | });
+L0083 | 
+L0084 | test("exact negotiable answers remain reviewable text and never become numeric input", () => {
+L0085 |   for (const value of ["面议", "Negotiable", "negotiable"]) {
+L0086 |     const item = field("期望薪资（税前年薪，万元）");
+L0087 |     assert.equal(salaryAnswerFor(item, value).ok, true);
+L0088 |     assert.equal(plan(item, value).answer, value);
+L0089 |     assert.equal(plan(item, value).status, "review");
+L0090 |     denied({ ...item, type: "number" }, value, /数字输入框不能/);
+L0091 |   }
+L0092 |   denied(field(), "面议，另加奖金", /口径|可核对/);
+L0093 | });
+L0094 | 
+L0095 | test("numeric salary output strips known units only from one compatible amount", () => {
+L0096 |   const annual = field("期望薪资（税前年薪，万元）", { type: "number" });
+L0097 |   assert.equal(salaryAnswerFor(annual, "税前年薪30万元").answer, "30");
+L0098 |   const monthly = field("Expected salary (gross)", { type: "number", salaryUnit: "HKD per month" });
+L0099 |   assert.equal(salaryAnswerFor(monthly, "gross HKD30,000 per month").answer, "30000");
+L0100 |   denied(annual, "税前年薪30万元，补贴1万元", /单个可解析金额/);
+L0101 |   denied(field("期望薪资", { type: "number" }), "20000", /网页未注明薪资周期/);
+L0102 |   denied(field("期望年薪", { type: "number" }), "年薪30万", /网页未注明金额单位/);
+L0103 |   denied(field("期望年薪", { type: "number", salaryUnit: "万/年" }), "USD30万/年", /网页未注明币种/);
+L0104 | });
+L0105 | 
+L0106 | test("preparePlan uses complete qualified salary facts for text and numeric fields", () => {
+L0107 |   const text = field("期望薪资（税前年薪，万元）");
+L0108 |   const typed = plan(text, "税前年薪30万元");
+L0109 |   assert.equal(typed.answer, "税前年薪30万元"); assert.equal(typed.status, "review");
+L0110 |   const numeric = plan({ ...text, type: "number" }, "税前年薪30万元");
+L0111 |   assert.equal(numeric.answer, "30"); assert.equal(numeric.status, "review");
+L0112 |   const missing = plan(text, "30万");
+L0113 |   assert.equal(missing.answer, ""); assert.match(missing.reason, /没写是年薪、月薪/);
+L0114 |   for (const label of ["父亲薪资", "过往薪资", "Current salary", "是否接受薪酬", "期望薪资（推荐人的，必填）"]) assert.equal(plan(field(label), "税前年薪30万元").answer, "", label);
+L0115 | });
+L0116 | 
+L0117 | test("local salary memories and cross-job suggestions share guard output and preserve stored content", () => {
+L0118 |   const item = field("期望薪资（税前）", { type: "number", salaryUnit: "万元/年" });
+L0119 |   const same = memory("期望薪资（税前，万元/年）", "税前年薪30万元");
+L0120 |   const snapshot = JSON.stringify(same);
+L0121 |   assert.equal(plan(item, "", [same]).answer, "30");
+L0122 |   assert.equal(JSON.stringify(same), snapshot, "matching never rewrites the user's memory");
+L0123 |   const elsewhere = { ...same, scope: scopeFor("https://other.example/job=two") };
+L0124 |   const offered = plan(item, "", [elsewhere]);
+L0125 |   assert.equal(offered.answer, ""); assert.equal(offered.selected, false); assert.equal(offered.memorySuggestion?.answer, "30");
+L0126 |   const mismatched = memory("期望月薪（税前，元）", "20000", { scope: elsewhere.scope });
+L0127 |   const rejected = plan(item, "", [mismatched]);
+L0128 |   assert.equal(rejected.answer, ""); assert.equal(rejected.memorySuggestion, undefined); assert.match(rejected.reason, /网页要求年薪/);
+L0129 | });
+L0130 | 
+L0131 | test("source question and saved unit metadata cannot contradict the actual answer", () => {
+L0132 |   const item = field("期望年薪（税前，万元）");
+L0133 |   const result = salaryAnswerFor(item, "税后年薪30万元", { question: "期望年薪（税前，万元）" });
+L0134 |   assert.equal(result.ok, false); assert.match(result.reason, /税前或税后口径有冲突/);
+L0135 |   assert.equal(salaryQuestionsCompatible(field("期望年薪"), "期望月薪").ok, false);
+L0136 |   const m = memory("期望薪资", "30", { constraints: { salaryUnit: "税前 万元/年" } });
+L0137 |   assert.equal(plan({ ...item, type: "number" }, "", [m]).answer, "30");
+L0138 | });
+L0139 | 
+L0140 | test("generic pay questions and salary account fields keep their unrelated confirmed memories", () => {
+L0141 |   for (const [label, answer] of [["Do you pay tuition fees?", "Yes"], ["How do you pay for travel?", "By company card"], ["Is salary negotiable?", "Yes"], ["是否接受薪酬方案", "是"], ["工资卡号", "123456"], ["薪资发放账号", "123456"], ["Salary bank account number", "123456"]]) {
+L0142 |     assert.equal(isSalaryField(field(label)), false, label);
+L0143 |     assert.equal(plan(field(label), "", [memory(label, answer)]).answer, answer, label);
+L0144 |   }
+L0145 |   assert.equal(isSalaryField(field("Hourly pay")), true);
+L0146 |   assert.equal(isSalaryField(field("Expected pay")), true);
+L0147 | });
+L0148 | 
+L0149 | test("a generic yuan marker is preserved without treating it as USD HKD or CNY", () => {
+L0150 |   for (const item of [field("期望年薪（元）"), field("期望年薪", { salaryUnit: "元/年" })]) {
+L0151 |     denied(item, "USD30000 per year", /币种/);
+L0152 |     denied(item, "HKD30000 per year", /币种/);
+L0153 |   }
+L0154 |   const numeric = field("期望年薪", { type: "number", salaryUnit: "万元/年" });
+L0155 |   assert.equal(salaryAnswerFor(numeric, "年薪30万元").answer, "30");
+L0156 |   denied(numeric, "CNY30万/年", /币种/);
+L0157 |   for (const label of ["Expected salary (HK$ per month)", "Expected salary (US$ per year)"]) assert.equal(isDirectSalaryQuestion(label), true, label);
+L0158 | });
+L0159 | 
+L0160 | test("legacy AI option proposals cannot bypass salary units or choose an unrelated interval", () => {
+L0161 |   const item = field("期望年薪", { kind: "select", type: "select-one", salaryUnit: "万元/年", options: [{ id: "30", text: "30万元/年" }, { id: "40", text: "40万元/年" }] });
+L0162 |   const source = facts("30万元/年");
+L0163 |   const prepared = preparePlan({ fields: [item], url }, source, [], "zh")[0];
+L0164 |   const proposal = (optionId) => ({ fieldId: prepared.fieldId, entityId: prepared.entityId, kind: "option", optionId, factIds: ["common_answer.expectedSalary.zh"] });
+L0165 |   assert.equal(acceptAiItems({ items: [proposal("30")] }, [prepared], source).accepted[0]?.answer, "30万元/年");
+L0166 |   assert.equal(acceptAiItems({ items: [proposal("40")] }, [prepared], source).accepted.length, 0);
+L0167 |   assert.equal(acceptAiItems({ items: [proposal("30")] }, [prepared], facts("20000元/月")).accepted.length, 0);
+L0168 |   const ranges = { ...prepared, options: [{ id: "a", text: "10-20万元/年" }, { id: "b", text: "20-30万元/年" }] };
+L0169 |   assert.equal(acceptAiItems({ items: [proposal("a")] }, [ranges], facts("20万元/年")).accepted.length, 0);
+L0170 |   const prose = { ...prepared, kind: "textarea", type: "textarea", narrative: true, options: [] };
+L0171 |   assert.equal(acceptAiItems({ items: [{ ...proposal(null), kind: "draft", text: "虚构的100万美元" }] }, [prose], source).accepted.length, 0);
+L0172 | });
+L0173 | 
+L0174 | test("a text answer cannot lose salary terms supplied only by its source question", () => {
+L0175 |   const cases = [
+L0176 |     [field(), memory("期望薪资（万元/年）", "30"), /薪资周期/],
+L0177 |     [field("期望薪资（万元）"), memory("期望薪资（万元/年）", "30万元"), /薪资周期/],
+L0178 |     [field("期望月薪（元）"), memory("期望月薪（税前，元）", "月薪20000元"), /税前或税后/],
+L0179 |     [field("期望年薪"), memory("期望年薪（万）", "30/年"), /金额单位/],
+L0180 |     [field("期望薪资（千）"), memory("期望薪资（HKD，千）", "30千"), /币种/],
+L0181 |     [field("期望月薪"), memory("期望月薪（元）", "20000"), /金额单位/]
+L0182 |   ];
+L0183 |   for (const [item, saved, reason] of cases) {
+L0184 |     const snapshot = JSON.stringify(saved);
+L0185 |     const direct = salaryAnswerFor(item, saved.answer, { question: saved.question });
+L0186 |     assert.equal(direct.ok, false, saved.question); assert.match(direct.reason, reason);
+L0187 |     const local = finalizePreview([plan(item, "", [saved])])[0];
+L0188 |     assert.equal(local.answer, ""); assert.equal(local.selected, false);
+L0189 |     const otherJob = plan(item, "", [{ ...saved, scope: scopeFor("https://other.example/job=two") }]);
+L0190 |     assert.equal(otherJob.answer, ""); assert.equal(otherJob.memorySuggestion, undefined);
+L0191 |     assert.equal(JSON.stringify(saved), snapshot, "checking the answer does not rewrite the stored memory");
+L0192 |   }
+L0193 | });
+L0194 | 
+L0195 | test("complete salary answers and explicitly matching page units remain usable", () => {
+L0196 |   for (const [item, saved] of [
+L0197 |     [field(), memory("期望薪资（万元/年）", "30万元/年")],
+L0198 |     [field(), memory("期望薪资（税前，万元/年）", "税前年薪30万元")],
+L0199 |     [field("期望月薪"), memory("期望月薪（元）", "月薪20000元")],
+L0200 |     [field("期望薪资", { salaryUnit: "万元/年" }), memory("期望薪资（万元/年）", "30")]
+L0201 |   ]) {
+L0202 |     assert.equal(plan(item, "", [saved]).answer, saved.answer);
+L0203 |     const other = plan(item, "", [{ ...saved, scope: scopeFor("https://other.example/job=two") }]);
+L0204 |     assert.equal(other.answer, ""); assert.equal(other.selected, false);
+L0205 |     assert.equal(other.memorySuggestion?.answer, saved.answer, "an offered answer retains the complete original terms");
+L0206 |   }
+L0207 | });
+L0208 | 
+L0209 | test("a numeric answer cannot strip tax qualifications absent from the page", () => {
+L0210 |   const item = field("期望年薪", { type: "number", salaryUnit: "万元/年" });
+L0211 |   for (const value of ["税前年薪30万元", "到手年薪30万元"]) denied(item, value, /网页未注明税前或税后/);
+L0212 |   const saved = memory("期望年薪（税前，万元）", "30");
+L0213 |   const result = salaryAnswerFor(item, saved.answer, { question: saved.question });
+L0214 |   assert.equal(result.ok, false); assert.match(result.reason, /网页未注明税前或税后/);
+L0215 |   assert.equal(plan(item, "", [saved]).answer, "");
+L0216 |   assert.equal(plan(item, "", [{ ...saved, scope: scopeFor("https://other.example/job=two") }]).memorySuggestion, undefined);
+L0217 |   const explicit = field("期望年薪（税前）", { type: "number", salaryUnit: "万元/年" });
+L0218 |   assert.equal(salaryAnswerFor(explicit, "税前年薪30万元").answer, "30");
+L0219 |   assert.equal(salaryAnswerFor(explicit, saved.answer, { question: saved.question }).answer, "30");
+L0220 | });
+L0221 | 
+L0222 | test("a salary choice accepts only one available whole-text negotiable option", () => {
+L0223 |   const item = field("期望薪资", { kind: "select", type: "select-one", options: [{ text: "面议" }, { text: "10-20万/年" }] });
+L0224 |   assert.equal(salaryAnswerFor(item, "面议").answer, "面议");
+L0225 |   assert.equal(plan(item, "面议").answer, "面议"); assert.equal(plan(item, "面议").status, "review");
+L0226 |   for (const options of [[{ text: "面议" }, { text: "面议" }], [{ text: "面议", disabled: true }],
+L0227 |     [{ text: "Negotiable" }], [{ text: "面议（另加奖金）" }], [{ text: "待遇另议", value: "面议" }]]) {
+L0228 |     denied({ ...item, options }, "面议", /唯一可选的同字/);
+L0229 |   }
+L0230 |   assert.equal(salaryAnswerFor({ ...item, options: [{ text: "面议", disabled: true }, { text: "面议" }] }, "面议").answer, "面议");
+L0231 |   denied({ ...item, type: "number" }, "面议", /数字输入框/);
+L0232 |   denied({ ...item, constraints: { multiple: true } }, "面议", /网页选项/);
+L0233 | });
+L0234 | 
+L0235 | test("starting salary is a salary title but does not establish a minimum", () => {
+L0236 |   for (const label of ["期望起薪", "起薪要求（月薪）", "期望起始工资", "Expected starting salary", "Starting pay"]) {
+L0237 |     assert.equal(isSalaryField(field(label)), true, label);
+L0238 |     assert.equal(isDirectSalaryQuestion(label), true, label);
+L0239 |   }
+L0240 |   const starting = field("期望起薪（月薪）");
+L0241 |   assert.equal(plan(starting, "月薪20000元").answer, "月薪20000元", "an explicit same-period expected salary can be reused");
+L0242 |   denied(field("最低期望年薪（万元）"), "起薪年薪30万元", /最低或最高/);
+L0243 |   assert.equal(salaryAnswerFor(field("期望年薪（万元）"), "起薪年薪30万元").ok, true);
+L0244 |   for (const label of ["父亲起薪", "当前起薪", "Previous starting salary", "是否接受起薪"]) {
+L0245 |     assert.equal(isDirectSalaryQuestion(label), false, label);
+L0246 |     assert.equal(plan(field(label), "月薪20000元").answer, "", label);
+L0247 |   }
+L0248 | });
 
 ========================================================================
 FILE: application-tracker-extension/test/salaryPairing.test.js
-SHA256: 92c50762d908ec2ac58df5a789be72d20f1094fc9724c35b0661b1f611a3868f
+SHA256: 6cf5258447f5eca305d98e0e2d15e100713f71e9e1d5b1be1fc600649c8efcfb
 L0001 | import test from "node:test";
 L0002 | import assert from "node:assert/strict";
 L0003 | import { preparePlan } from "../src/assistant/planner.js";
@@ -1393,163 +1575,3 @@ L0121 |   const encoded = JSON.stringify(payload);
 L0122 |   assert.deepEqual(JSON.parse(payload.input[1].content).fields[0].constraints, { required: true, salaryUnit: "万元/年" });
 L0123 |   assert.equal(encoded.includes("SENTINEL_PAGE_VALUE"), false);
 L0124 |   assert.equal(encoded.includes("SENTINEL_ANSWER"), false);
-L0125 |   assert.equal(encoded.includes("SENTINEL_CONSTRAINT_VALUE"), false);
-L0126 | });
-L0127 | 
-L0128 | test("a canonical expected-salary fact cannot answer another person's, historical or conditional question", () => {
-L0129 |   for (const label of ["父亲薪资", "当前薪资", "上一份薪资", "过往年薪", "是否接受待遇", "是否接受月薪一万元",
-L0130 |     "Current salary", "Previous salary", "Would you accept this salary?", "Expected salary (after probation)"]) {
-L0131 |     rejectsAnswer({ source: "fact", label, value: "面议" }, "a valid salary value cannot repair a different question meaning");
-L0132 |   }
-L0133 |   const own = proposal({ source: "fact", label: "Expected salary (HKD per month)", language: "en", value: "HKD30000 per month" });
-L0134 |   assert.equal(own.accepted.find((item) => item.answer)?.answer, "HKD30000 per month");
-L0135 | });
-
-========================================================================
-FILE: application-tracker-extension/test/session.test.js
-SHA256: ad1b7c42a85c7f5fc07e54282814fe6270bb0e253586d548ee0deb954f10da9e
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { scanPage, checkTarget, pageChanges } from "../src/assistant/session.js";
-L0004 | 
-L0005 | function installChrome(t, { frames, rejected = [], pageTypes = {}, enumerationFailed = false, scanError, scriptResult }) {
-L0006 |   const old = globalThis.chrome;
-L0007 |   globalThis.chrome = {
-L0008 |     tabs: { get: async () => ({ url: "https://main.example/apply", title: "申请表" }) },
-L0009 |     webNavigation: { getAllFrames: async () => { if (enumerationFailed) throw new Error("unavailable"); return frames; } },
-L0010 |     scripting: { executeScript: async ({ target }) => {
-L0011 |       const id = target.frameIds?.[0] ?? 0;
-L0012 |       if (scanError && id === 0) throw scanError;
-L0013 |       if (rejected.includes(id)) throw new Error("Cannot access https://private.example/?token=secret");
-L0014 |       if (scriptResult) return scriptResult;
-L0015 |       return [{ documentId: `doc-${id}`, result: { pageType: pageTypes[id] || "form", fields: [{ fieldId: "f1", groupId: "g1", label: "姓名" }] } }];
-L0016 |     } }
-L0017 |   };
-L0018 |   t.after(() => { if (old === undefined) delete globalThis.chrome; else globalThis.chrome = old; });
-L0019 | }
-L0020 | 
-L0021 | test("scan records failed child frame IDs and origins without query tokens or raw errors", async (t) => {
-L0022 |   installChrome(t, { frames: [{ frameId: 0, url: "https://main.example/apply" }, { frameId: 2, url: "https://embedded.example:8443/form?token=secret#value" }, { frameId: 4, url: "about:blank" }], rejected: [2, 4] });
-L0023 |   const snapshot = await scanPage(7);
-L0024 |   assert.deepEqual(snapshot.coverage, { scanned: 1, total: 3, failed: 2, unknown: false });
-L0025 |   assert.deepEqual(snapshot.failedFrames.map(({ frameId, origin }) => ({ frameId, origin })), [{ frameId: 2, origin: "https://embedded.example:8443" }, { frameId: 4, origin: "" }]);
-L0026 |   assert.ok(!JSON.stringify(snapshot).includes("secret"));
-L0027 |   assert.equal(snapshot.fields[0].fieldId, "doc-0:f1");
-L0028 | });
-L0029 | 
-L0030 | test("a successfully granted child frame joins the preview with its own document identity", async (t) => {
-L0031 |   installChrome(t, { frames: [{ frameId: 0, url: "https://main.example/apply" }, { frameId: 2, url: "https://embedded.example/form" }], pageTypes: { 0: "unknown", 2: "application" } });
-L0032 |   const snapshot = await scanPage(7);
-L0033 |   assert.equal(snapshot.pageType, "application");
-L0034 |   assert.deepEqual(snapshot.failedFrames, []);
-L0035 |   assert.deepEqual(snapshot.fields.map((field) => field.fieldId), ["doc-0:f1", "doc-2:f1"]);
-L0036 | });
-L0037 | 
-L0038 | test("frame enumeration failure retains main page scan and unknown coverage", async (t) => {
-L0039 |   installChrome(t, { enumerationFailed: true });
-L0040 |   const snapshot = await scanPage(7);
-L0041 |   assert.deepEqual(snapshot.coverage, { scanned: 1, total: 1, failed: 0, unknown: true });
-L0042 |   assert.deepEqual(snapshot.failedFrames, []);
-L0043 | });
-L0044 | 
-L0045 | test("main frame permission failure offers only the bound site's origin without raw browser errors", async (t) => {
-L0046 |   installChrome(t, { frames: [{ frameId: 0, url: "https://main.example/apply" }], scanError: new Error("Cannot access contents of url https://private.example/?token=secret. Extension manifest must request permission to access this host.") });
-L0047 |   await assert.rejects(scanPage(7), (error) => {
-L0048 |     assert.equal(error.code, "PAGE_ACCESS_REQUIRED"); assert.equal(error.origin, "https://main.example"); assert.equal(error.tabId, 7);
-L0049 |     assert.match(error.message, /允许读取此站点/); assert.ok(!error.message.includes("secret"));
-L0050 |     return true;
-L0051 |   });
-L0052 | });
-L0053 | 
-L0054 | test("a scan script exception is not described as missing host permission", async (t) => {
-L0055 |   installChrome(t, { frames: [{ frameId: 0 }], scanError: new TypeError("Cannot read property at https://private.example/?token=secret") });
-L0056 |   await assert.rejects(scanPage(7), (error) => error.code === "PAGE_SCAN_FAILED" && !error.message.includes("secret") && !error.message.includes("允许"));
-L0057 | });
-L0058 | 
-L0059 | test("navigation during injection is reported separately from permissions", async (t) => {
-L0060 |   installChrome(t, { frames: [{ frameId: 0 }], scanError: new Error("No frame with id 0 in tab 7.") });
-L0061 |   await assert.rejects(scanPage(7), (error) => error.code === "PAGE_CHANGED" && /加载完成/.test(error.message));
-L0062 | });
-L0063 | 
-L0064 | test("missing browser document identity is distinguished from a scan failure", async (t) => {
-L0065 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ result: { fields: [] } }] });
-L0066 |   await assert.rejects(scanPage(7), (error) => error.code === "PAGE_DOCUMENT_UNAVAILABLE" && /更新浏览器/.test(error.message));
-L0067 | });
-L0068 | 
-L0069 | test("an invalid scan response cannot become an empty successful preview", async (t) => {
-L0070 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ documentId: "doc-0", result: {} }] });
-L0071 |   await assert.rejects(scanPage(7), (error) => error.code === "PAGE_SCAN_FAILED");
-L0072 | });
-L0073 | 
-L0074 | test("empty bridge replies have their own error code", async (t) => {
-L0075 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ documentId: "doc-0" }] });
-L0076 |   await assert.rejects(scanPage(7), (error) => error.code === "BRIDGE_NO_RESULT");
-L0077 | });
-L0078 | 
-L0079 | test("bridge scan diagnostics expose only whitelisted stage, type and environment", async (t) => {
-L0080 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ documentId: "doc-0", result: { status: "failed", code: "BRIDGE_EXCEPTION", stage: "init", errorName: "TypeError", secureContext: false, message: "private-token", stack: "private-field" } }] });
-L0081 |   await assert.rejects(scanPage(7), (error) => error.code === "BRIDGE_EXCEPTION" && /初始化.*TypeError.*非安全页面/.test(error.message) && !/private-/.test(error.message));
-L0082 | });
-L0083 | 
-L0084 | test("unknown bridge diagnostic strings cannot leak through the session error", async (t) => {
-L0085 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ documentId: "doc-0", result: { status: "failed", code: "BRIDGE_EXCEPTION", stage: "private-token", errorName: "private-token", secureContext: "private-token" } }] });
-L0086 |   await assert.rejects(scanPage(7), (error) => error.code === "BRIDGE_EXCEPTION" && /未知阶段.*Error.*未知环境/.test(error.message) && !error.message.includes("private-token"));
-L0087 | });
-L0088 | 
-L0089 | const savedSnapshot = () => ({ tabId: 7, url: "https://main.example/apply", title: "申请表", frames: [{ frameId: 0, documentId: "doc-0", token: "token", scanId: "scan" }] });
-L0090 | test("ping initialization failure is not mislabeled as an expired snapshot", async (t) => {
-L0091 |   installChrome(t, { scriptResult: [{ documentId: "doc-0", result: { status: "failed", code: "BRIDGE_EXCEPTION", stage: "init", errorName: "TypeError", secureContext: false } }] });
-L0092 |   await assert.rejects(checkTarget(savedSnapshot()), (error) => error.code === "BRIDGE_EXCEPTION" && /初始化/.test(error.message));
-L0093 | });
-L0094 | test("ping empty replies keep the explicit no-result code", async (t) => {
-L0095 |   installChrome(t, { scriptResult: [{ documentId: "doc-0" }] });
-L0096 |   await assert.rejects(checkTarget(savedSnapshot()), (error) => error.code === "BRIDGE_NO_RESULT");
-L0097 | });
-L0098 | test("changes empty replies are not reduced to a generic page-change error", async (t) => {
-L0099 |   installChrome(t, { scriptResult: [{ documentId: "doc-0" }] });
-L0100 |   await assert.rejects(pageChanges(savedSnapshot()), (error) => error.code === "BRIDGE_NO_RESULT");
-L0101 | });
-L0102 | test("changes preserve sanitized diagnostic categories", async (t) => {
-L0103 |   installChrome(t, { scriptResult: [{ documentId: "doc-0", result: { status: "failed", code: "BRIDGE_EXCEPTION", stage: "describe", errorName: "TypeError", secureContext: false, message: "private-token" } }] });
-L0104 |   await assert.rejects(pageChanges(savedSnapshot()), (error) => error.code === "BRIDGE_EXCEPTION" && /字段描述/.test(error.message) && !error.message.includes("private-token"));
-L0105 | });
-L0106 | test("an expected busy scan has a distinct retry message", async (t) => {
-L0107 |   installChrome(t, { frames: [{ frameId: 0 }], scriptResult: [{ documentId: "doc-0", result: { status: "skipped", code: "BRIDGE_BUSY" } }] });
-L0108 |   await assert.rejects(scanPage(7), (error) => error.code === "BRIDGE_BUSY" && /稍后/.test(error.message));
-L0109 | });
-L0110 | test("an expired changes snapshot retains its explicit stale code", async (t) => {
-L0111 |   installChrome(t, { scriptResult: [{ documentId: "doc-0", result: { status: "failed", code: "SNAPSHOT_STALE" } }] });
-L0112 |   await assert.rejects(pageChanges(savedSnapshot()), (error) => error.code === "SNAPSHOT_STALE");
-L0113 | });
-L0114 | test("malformed changes results cannot produce NaN counts or invalid field IDs", async (t) => {
-L0115 |   installChrome(t, { scriptResult: [{ documentId: "doc-0", result: { added: -1, changed: [null] } }] });
-L0116 |   await assert.rejects(pageChanges(savedSnapshot()), (error) => error.code === "PAGE_SCAN_FAILED");
-L0117 | });
-
-========================================================================
-FILE: application-tracker-extension/test/sourceDetection.test.js
-SHA256: 6dc1410f9ac3b2092a73194b24afa4b2529d0d26bf3ec2f5ef9ba350cf595d8e
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { detectSourceFromUrl, isMokaUrl } from "../src/sourceDetection.js";
-L0004 | 
-L0005 | test("detectSourceFromUrl maps LinkedIn URLs", () => {
-L0006 |   assert.equal(detectSourceFromUrl("https://www.linkedin.com/jobs/view/123"), "linkedin");
-L0007 | });
-L0008 | 
-L0009 | test("detectSourceFromUrl maps JobsDB URLs", () => {
-L0010 |   assert.equal(detectSourceFromUrl("https://hk.jobsdb.com/job/123"), "jobsdb");
-L0011 | });
-L0012 | 
-L0013 | test("detectSourceFromUrl maps CTgoodjobs URLs", () => {
-L0014 |   assert.equal(detectSourceFromUrl("https://www.ctgoodjobs.hk/job/123"), "ctgoodjobs");
-L0015 |   assert.equal(detectSourceFromUrl("https://ctgoodjobs.hk/job/123"), "ctgoodjobs");
-L0016 | });
-L0017 | 
-L0018 | test("detectSourceFromUrl maps BOSS URLs", () => {
-L0019 |   assert.equal(detectSourceFromUrl("https://www.zhipin.com/job_detail/123"), "boss");
-L0020 |   assert.equal(detectSourceFromUrl("https://www.bosszhipin.com/job_detail/123"), "boss");
-L0021 | });
-L0022 | 
-L0023 | test("detectSourceFromUrl defaults unknown or invalid URLs to company portal", () => {
-L0024 |   assert.equal(detectSourceFromUrl("https://careers.example.com/job/123"), "company_portal");

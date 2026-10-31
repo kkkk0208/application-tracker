@@ -1,7 +1,18 @@
 
 ========================================================================
-FILE: application-tracker-extension/src/assistant/recordDraft.js (continued)
+FILE: application-tracker-extension/src/assistant/reconcile.js (continued)
+SHA256: 109388decffcd25ab2b4893e44ac91ef25bf01aa1c76b4567ce4e2874233030b
+L0031 |     "family.father": "父亲", "family.mother": "母亲", "family.unknown": "家庭成员（待指定）" };
+L0032 |   if (labels[entity]) return labels[entity];
+L0033 |   const match = /^experience\.[^.]+\.(\d+)$/.exec(entity);
+L0034 |   return match ? `实习经历 ${Number(match[1]) + 1}` : "其他资料主体";
+L0035 | }
+
+========================================================================
+FILE: application-tracker-extension/src/assistant/recordDraft.js
 SHA256: fc8ebe94b0745cc25073a4332621d5d7816d4b697837656dd8a0fedcacd974d7
+L0001 | import { DEFAULT_STATUS } from "../constants.js";
+L0002 | import { toDateInputValue } from "../dateUtils.js";
 L0003 | import { findPotentialDuplicate } from "../duplicates.js";
 L0004 | import { sortRecentJobs } from "../jobInfo/extractJobInfo.js";
 L0005 | import { cleanPortalUrl, validateRecordForSave } from "../model.js";
@@ -31,12 +42,12 @@ L0028 | }
 
 ========================================================================
 FILE: application-tracker-extension/src/assistant/salaryMatch.js
-SHA256: 56e747402972c19487310ec42be9b42c959fdb12e2aa1469b2980abfaeedaf1a
+SHA256: f519683e3e4edfc67e97fb825221a136fc1ab144a0c5e3c99d482100b49b91ec
 L0001 | // Salary values are copied only after their declared terms agree. This module
 L0002 | // performs no currency, pay-period or amount-scale conversions.
 L0003 | const normalize = (value) => String(value ?? "").normalize("NFKC").replace(/[‘’ʼ]/g, "'").toLowerCase().replace(/\s+/g, " ").trim();
-L0004 | const NAME = /薪资|薪酬|薪水|工资|年薪|月薪|周薪|日薪|时薪|总包|底薪|\b(?:salary|wages?|compensation)\b/i;
-L0005 | const DIRECT = /^(?:(?:最低|最高|最少|最多|期望|预期|意向|税前|税后|到手|实发)*\s*(?:年薪|月薪|周薪|日薪|时薪|薪资|薪酬|薪水|工资|底薪|总包)(?:要求|期望)?|(?:minimum |maximum |expected |desired |annual |yearly |monthly |weekly |daily |hourly |gross |net |base |basic |total )*(?:salary|wages?|pay|compensation)(?: expectations?| requirements?)?)$/i;
+L0004 | const NAME = /薪资|薪酬|薪水|工资|年薪|月薪|周薪|日薪|时薪|起薪|总包|底薪|\b(?:salary|wages?|compensation)\b/i;
+L0005 | const DIRECT = /^(?:(?:最低|最高|最少|最多|期望|预期|意向|税前|税后|到手|实发)*\s*(?:年薪|月薪|周薪|日薪|时薪|起薪|起始薪资|起始工资|起始薪水|薪资|薪酬|薪水|工资|底薪|总包)(?:要求|期望)?|(?:minimum |maximum |expected |desired |starting |annual |yearly |monthly |weekly |daily |hourly |gross |net |base |basic |total )*(?:salary|wages?|pay|compensation)(?: expectations?| requirements?)?)$/i;
 L0006 | const PERIOD = [["year", /年薪|年收入|每年|按年|\/\s*年|\b(?:annual(?:ly)?|yearly)\b|per\s+(?:year|annum)|\bp\.?\s*a\.?\b/], ["month", /月薪|月收入|每月|按月|\/\s*月|\bmonthly\b|per\s+month|\bp\.?\s*m\.?\b/],
 L0007 |   ["week", /周薪|每周|\/\s*周|\bweekly\b|per\s+week/], ["day", /日薪|每天|每日|\/\s*(?:日|天)|\bdaily\b|per\s+day/], ["hour", /时薪|每小时|\/\s*(?:小时|时)|\bhourly\b|per\s+hour/]];
 L0008 | const CURRENCY = [["CNY", /人民币|(?<![a-z])(?:rmb|cny)(?![a-z])/], ["HKD", /港币|港元|(?<![a-z])hkd(?![a-z])|hk\$/], ["USD", /美元|美金|(?<![a-z])usd(?![a-z])|us\$/],
@@ -72,7 +83,7 @@ L0037 |   return {
 L0038 |     period: matches(text, PERIOD), tax: matches(text, [["gross", /税前|\bgross\b|before\s+tax|pre.tax/], ["net", /税后|到手|实发|\bnet\b|after\s+tax|post.tax/]]), currency, scale,
 L0039 |     component: matches(text, [["total", /总包|总薪酬|总收入|total\s+(?:compensation|package|pay)|\bctc\b/], ["base", /底薪|基本工资|基本薪资|\bbase\b|\bbasic\b|base\s+(?:salary|pay)|basic\s+salary/]]),
 L0040 |     bonus: [...(/不含奖金|不包含奖金|不包括奖金|excluding\s+bonus|without\s+bonus|bonus\s+excluded/.test(text) ? ["excluded"] : []), ...matches(withoutNegativeBonus, [["included", /含奖金|包含奖金|奖金在内|including\s+bonus|incl\.?\s+bonus|bonus\s+included/], ["additional", /另加奖金|另有奖金|加奖金|plus\s+bonus/]])],
-L0041 |     payments, bound: matches(text, [["min", /最低|最少|下限|起薪|不低于|\b(?:minimum|min)\b|at\s+least/], ["max", /最高|最多|上限|不超过|\b(?:maximum|max)\b|at\s+most/]])
+L0041 |     payments, bound: matches(text, [["min", /最低|最少|下限|不低于|\b(?:minimum|min)\b|at\s+least/], ["max", /最高|最多|上限|不超过|\b(?:maximum|max)\b|at\s+most/]])
 L0042 |   };
 L0043 | }
 L0044 | function mergedTerms(...values) {
@@ -115,8 +126,8 @@ L0080 | export function isDirectSalaryQuestion(label) {
 L0081 |   let text = normalize(label).replace(/\b(hk|us)\$/g, (_, country) => country === "hk" ? "hkd" : "usd").replace(/^[*\s]+|[?？:*\s]+$/g, "").replace(/^\d{1,2}\s*[.、)]\s*/, "");
 L0082 |   if (text === "pay") return false;
 L0083 |   text = text.replace(/\(([^()]*)\)/g, (whole, note) => {
-L0084 |     const residue = note.replace(/\d+(?:\.\d+)?\s*(?:薪|个月(?:工资|薪资|薪水)|[- ]?months?\s+(?:salary|pay)|\s+salaries)/g, "").replace(/人民币|港币|港元|美元|美金|英镑|欧元|日元|澳元|澳币|加元|新加坡元|新币|税前|税后|到手|实发|年薪|年收入|月薪|月收入|周薪|日薪|时薪|每年|每月|每周|每天|每日|每小时|小时|总包|底薪|含奖金|不含奖金|另加奖金|单位|金额|按|元|币|万|千|年|月|周|日|天|薪/g, "")
-L0085 |       .replace(/\b(?:rmb|cny|hkd|usd|gbp|eur|jpy|aud|cad|sgd|gross|net|annual|annually|yearly|monthly|weekly|daily|hourly|per|annum|year|month|week|day|hour|before|after|pre|post|tax|base|basic|salary|pay|total|compensation|package|including|excluding|without|plus|incl|bonus|included|excluded|minimum|maximum|min|max|k|w)\b/g, "")
+L0084 |     const residue = note.replace(/\d+(?:\.\d+)?\s*(?:薪|个月(?:工资|薪资|薪水)|[- ]?months?\s+(?:salary|pay)|\s+salaries)/g, "").replace(/人民币|港币|港元|美元|美金|英镑|欧元|日元|澳元|澳币|加元|新加坡元|新币|起始薪资|起始工资|起始薪水|起薪|税前|税后|到手|实发|年薪|年收入|月薪|月收入|周薪|日薪|时薪|每年|每月|每周|每天|每日|每小时|小时|总包|底薪|含奖金|不含奖金|另加奖金|单位|金额|按|元|币|万|千|年|月|周|日|天|薪/g, "")
+L0085 |       .replace(/\b(?:rmb|cny|hkd|usd|gbp|eur|jpy|aud|cad|sgd|gross|net|starting|annual|annually|yearly|monthly|weekly|daily|hourly|per|annum|year|month|week|day|hour|before|after|pre|post|tax|base|basic|salary|pay|total|compensation|package|including|excluding|without|plus|incl|bonus|included|excluded|minimum|maximum|min|max|k|w)\b/g, "")
 L0086 |       .replace(/[\s,，;；:：/.$¥￥£€+-]/g, "");
 L0087 |     return residue ? whole : "";
 L0088 |   }).trim();
@@ -129,9 +140,9 @@ L0094 |   const amounts = [...text.matchAll(/(?<![\d.,])[-+]?(?:\d{1,3}(?:,\d{3}
 L0095 |   if (amounts.length !== 1 || !Number.isFinite(Number(amounts[0][0].replace(/,/g, ""))) || Number(amounts[0][0].replace(/,/g, "")) < 0) return null;
 L0096 |   const amount = amounts[0];
 L0097 |   let residue = text.slice(0, amount.index) + " " + text.slice(amount.index + amount[0].length);
-L0098 |   residue = residue.replace(/(?:hk|us)\$/g, "").replace(/不包含奖金|不包括奖金|不含奖金|包含奖金|含奖金|另加奖金|另有奖金|加奖金|总薪酬|总收入|总包|基本工资|基本薪资|底薪|人民币|新加坡元|港币|港元|美元|美金|英镑|欧元|日元|澳元|澳币|加拿大元|加元|新币|税前|税后|到手|实发|最低|最高|最少|最多|下限|上限|不低于|不超过|起薪|期望|预期|意向|薪资|薪酬|薪水|工资|年收入|月收入|年薪|月薪|周薪|日薪|时薪|每小时|每年|每月|每周|每天|每日|小时|单位|金额|按|元|币|万|千|年|月|周|日|天/g, "")
+L0098 |   residue = residue.replace(/(?:hk|us)\$/g, "").replace(/不包含奖金|不包括奖金|不含奖金|包含奖金|含奖金|另加奖金|另有奖金|加奖金|总薪酬|总收入|总包|基本工资|基本薪资|底薪|人民币|新加坡元|港币|港元|美元|美金|英镑|欧元|日元|澳元|澳币|加拿大元|加元|新币|税前|税后|到手|实发|最低|最高|最少|最多|下限|上限|不低于|不超过|起始薪资|起始工资|起始薪水|起薪|期望|预期|意向|薪资|薪酬|薪水|工资|年收入|月收入|年薪|月薪|周薪|日薪|时薪|每小时|每年|每月|每周|每天|每日|小时|单位|金额|按|元|币|万|千|年|月|周|日|天/g, "")
 L0099 |     .replace(/(?<![a-z])(?:rmb|cny|hkd|usd|gbp|eur|jpy|aud|cad|sgd)(?![a-z])/g, "")
-L0100 |     .replace(/\b(?:expected|desired|salary|salaries|wage|wages|pay|compensation|expectation|expectations|gross|net|before|after|tax|pre|post|annual|annually|yearly|monthly|weekly|daily|hourly|per|annum|year|month|week|day|hour|minimum|maximum|min|max|at|least|most|base|basic|total|package|ctc|including|excluding|without|with|plus|bonus|included|excluded|k|w)\b/g, "")
+L0100 |     .replace(/\b(?:expected|desired|starting|salary|salaries|wage|wages|pay|compensation|expectation|expectations|gross|net|before|after|tax|pre|post|annual|annually|yearly|monthly|weekly|daily|hourly|per|annum|year|month|week|day|hour|minimum|maximum|min|max|at|least|most|base|basic|total|package|ctc|including|excluding|without|with|plus|bonus|included|excluded|k|w)\b/g, "")
 L0101 |     .replace(/(?<![a-z])[kw](?![a-z])/g, "").replace(/[\s()（）,，;；:：/.$¥￥£€+-]/g, "");
 L0102 |   return residue ? null : String(Number(amount[0].replace(/,/g, "")));
 L0103 | }
@@ -141,24 +152,43 @@ L0106 |   if (typeof value !== "string" || !value.trim()) return reject("薪资�
 L0107 |   const text = value.normalize("NFKC").trim();
 L0108 |   const numeric = field?.type === "number";
 L0109 |   const plainText = !numeric && !["select", "custom-select", "radio", "choice", "checkboxes", "cascader", "date"].includes(field?.kind);
-L0110 |   if (NEGOTIABLE.test(text)) return plainText ? { ok: true, answer: text, reason: "面议答案仍需核对" } : reject(numeric ? "数字输入框不能填写面议或 Negotiable" : "此控件需使用网页选项，不能直接填写面议");
-L0111 |   const asked = fieldTerms(field), source = mergedTerms(question, salaryUnit, value);
-L0112 |   let reason = conflictReason(asked, "网页") || conflictReason(source, "资料") || questionAgreement(asked, source);
-L0113 |   if (reason) return reject(reason);
-L0114 |   for (const dimension of ["period", "tax", "scale", "currency"]) {
-L0115 |     const wanted = only(asked, dimension), provided = only(source, dimension);
-L0116 |     if (wanted && wanted !== provided) return reject(different(dimension, wanted, provided));
-L0117 |   }
-L0118 |   if (!/\d/.test(text)) return reject("薪资答案不是可核对的金额或确切的面议答案");
-L0119 |   if (!numeric) return { ok: true, answer: text, reason: "薪资口径已核对，仍请确认答案" };
-L0120 |   if (!only(asked, "period")) return reject("网页未注明薪资周期，不能去掉资料里的单位只填数字");
-L0121 |   if (!only(asked, "scale")) return reject("网页未注明金额单位，不能把千、万或 k/W 当成元");
-L0122 |   if (only(source, "currency") && !only(asked, "currency")) return reject("网页未注明币种，不能去掉资料里的币种只填数字");
-L0123 |   if (/^[\$¥]-unspecified$/.test(only(source, "currency")) || /^[\$¥]-unspecified$/.test(only(asked, "currency"))) return reject("币种符号没有明确币种，不能推定后只填数字");
-L0124 |   const answer = oneAmount(text);
-L0125 |   if (answer === null) return reject("数字输入框需要单个可解析金额；区间、多个金额或未知单位不能只取一个数字");
-L0126 |   return { ok: true, answer, reason: "相同薪资口径，仅去掉明确单位；仍请核对" };
-L0127 | }
+L0110 |   if (NEGOTIABLE.test(text)) {
+L0111 |     if (plainText) return { ok: true, answer: text, reason: "面议答案仍需核对" };
+L0112 |     if (!numeric && ["select", "custom-select", "radio", "choice"].includes(field?.kind) && !field?.constraints?.multiple) {
+L0113 |       const optionText = (option) => typeof option === "string" ? option : option?.text ?? option?.label ?? "";
+L0114 |       const exact = (field.options || []).filter((option) => !option?.disabled && normalize(optionText(option)) === normalize(text));
+L0115 |       if (exact.length === 1) return { ok: true, answer: optionText(exact[0]), reason: "网页有唯一同字的面议选项，仍请核对" };
+L0116 |       return reject("网页没有唯一可选的同字面议答案，请在网页核对选项");
+L0117 |     }
+L0118 |     return reject(numeric ? "数字输入框不能填写面议或 Negotiable" : "此控件需使用网页选项，不能直接填写面议");
+L0119 |   }
+L0120 |   const asked = fieldTerms(field), source = mergedTerms(question, salaryUnit, value);
+L0121 |   let reason = conflictReason(asked, "网页") || conflictReason(source, "资料") || questionAgreement(asked, source);
+L0122 |   if (reason) return reject(reason);
+L0123 |   for (const dimension of ["period", "tax", "scale", "currency"]) {
+L0124 |     const wanted = only(asked, dimension), provided = only(source, dimension);
+L0125 |     if (wanted && wanted !== provided) return reject(different(dimension, wanted, provided));
+L0126 |   }
+L0127 |   if (!/\d/.test(text)) return reject("薪资答案不是可核对的金额或确切的面议答案");
+L0128 |   if (!numeric) {
+L0129 |     // Context may prove what a stored number means, but the copied answer must
+L0130 |     // not silently lose terms absent from the target question and its units.
+L0131 |     const shown = mergedTerms(field?.label, unitText(field), text);
+L0132 |     for (const dimension of ["period", "tax", "scale", "currency"]) {
+L0133 |       const provided = only(source, dimension);
+L0134 |       if (provided && only(shown, dimension) !== provided) return reject(`原问题注明${DIMENSION[dimension]}，网页和原答案未保留这项限定；请补充完整口径的答案后再用`);
+L0135 |     }
+L0136 |     return { ok: true, answer: text, reason: "薪资口径已核对，仍请确认答案" };
+L0137 |   }
+L0138 |   if (!only(asked, "period")) return reject("网页未注明薪资周期，不能去掉资料里的单位只填数字");
+L0139 |   if (!only(asked, "scale")) return reject("网页未注明金额单位，不能把千、万或 k/W 当成元");
+L0140 |   if (only(source, "tax") && !only(asked, "tax")) return reject("网页未注明税前或税后口径，不能去掉资料里的税前或税后限定只填数字");
+L0141 |   if (only(source, "currency") && !only(asked, "currency")) return reject("网页未注明币种，不能去掉资料里的币种只填数字");
+L0142 |   if (/^[\$¥]-unspecified$/.test(only(source, "currency")) || /^[\$¥]-unspecified$/.test(only(asked, "currency"))) return reject("币种符号没有明确币种，不能推定后只填数字");
+L0143 |   const answer = oneAmount(text);
+L0144 |   if (answer === null) return reject("数字输入框需要单个可解析金额；区间、多个金额或未知单位不能只取一个数字");
+L0145 |   return { ok: true, answer, reason: "相同薪资口径，仅去掉明确单位；仍请核对" };
+L0146 | }
 
 ========================================================================
 FILE: application-tracker-extension/src/assistant/session.js
@@ -1085,39 +1115,3 @@ L0723 |     else await confirmDraft(item);
 L0724 |     return;
 L0725 |   }
 L0726 |   const use = event.target.closest("[data-use-suggestion]");
-L0727 |   if (use && session && !session.stale) {
-L0728 |     const item = session.plan.find((candidate) => candidate.fieldId === use.closest("[data-id]")?.dataset.id);
-L0729 |     if (!item?.memorySuggestion || item.answer) return;
-L0730 |     Object.assign(item, { answer: item.memorySuggestion.answer, source: "已确认问答记忆 · 其他岗位", memoryId: item.memorySuggestion.memoryId, memoryVersion: item.memorySuggestion.memoryVersion,
-L0731 |       status: "review", reason: "这条答案来自别的岗位，已由你选择使用", edited: true, selectionExplicit: true });
-L0732 |     item.selected = isFillable(item);
-L0733 |     session.bindings = freezeEditedBindings(session.plan, session.bindings);
-L0734 |     render(); await persist(); return;
-L0735 |   }
-L0736 |   const toggle = event.target.closest("[data-group-toggle]");
-L0737 |   if (toggle && session) {
-L0738 |     const id = toggle.dataset.groupToggle;
-L0739 |     const opened = new Set(session.openGroups || ["attention", "optional"]);
-L0740 |     if (opened.has(id)) opened.delete(id); else opened.add(id);
-L0741 |     session.openGroups = [...opened]; session.showAll = false;
-L0742 |     render(); await persist(); return;
-L0743 |   }
-L0744 |   if (event.target.closest("[data-more-toggle]") && session) {
-L0745 |     session.attentionMore = !session.attentionMore;
-L0746 |     if (!session.attentionMore) session.showAll = false;
-L0747 |     render(); await persist(); return;
-L0748 |   }
-L0749 |   const source = event.target.closest("[data-source-toggle]");
-L0750 |   if (source && session) {
-L0751 |     const card = source.closest("[data-id]");
-L0752 |     const opened = new Set(session.sourceOpen || []);
-L0753 |     if (opened.has(card.dataset.id)) opened.delete(card.dataset.id); else opened.add(card.dataset.id);
-L0754 |     session.sourceOpen = [...opened]; card.classList.toggle("source-open", opened.has(card.dataset.id));
-L0755 |     await persist(); return;
-L0756 |   }
-L0757 |   if (!event.target.matches("[data-locate]")) return;
-L0758 |   const item = session.plan.find((p) => p.fieldId === event.target.closest("[data-id]").dataset.id);
-L0759 |   await chrome.tabs.update(targetId, { active: true });
-L0760 |   await fieldAction(session.snapshot, item, "locate");
-L0761 | }));
-L0762 | $("questions").addEventListener("keydown", (event) => {

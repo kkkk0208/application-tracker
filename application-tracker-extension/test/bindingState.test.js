@@ -97,7 +97,7 @@ test("a title change that changes a split key requires confirmation at the new k
   const checked = refreshBindings(old, next, { "a#experience": "experience.internship.0" });
   assert.equal(checked.bindings["a#experience#new title"], "experience.unknown");
   assert.equal(Object.hasOwn(checked.bindings, "a#experience"), false);
-  assert.deepEqual(checked.reviewKeys, ["a#experience#new title"]);
+  assert.deepEqual(checked.reviewKeys.sort(), ["a#experience#new title", "b#experience"]);
 });
 
 test("legacy choices without a previous control identity require confirmation", () => {
@@ -105,6 +105,79 @@ test("legacy choices without a previous control identity require confirmation", 
   for (const key of ["a", "a#experience"]) {
     const checked = refreshBindings([], next, { [key]: "experience.internship.1" });
     assert.equal(checked.bindings["a#experience"], "experience.unknown");
-    assert.deepEqual(checked.reviewKeys, ["a#experience"]);
+    assert.deepEqual(checked.reviewKeys.sort(), ["a#experience", "b#experience"]);
   }
+});
+
+const educationFacts = pageFacts({ masterUniversityZh: "示例硕士大学", masterMajorZh: "硕士专业",
+  bachelorUniversityZh: "示例本科大学", bachelorMajorZh: "本科专业" }, "zh");
+const educationBlock = (groupId, id) => [field(groupId, "学校名称", `${id}-school`, { section: "教育经历" }),
+  field(groupId, "专业", `${id}-major`, { section: "教育经历" })];
+const educationPage = (fields) => ({ url: "https://bank.example/apply", fields });
+const educationPlan = (page, bindings = {}) => preparePlan(page, educationFacts, [], "zh", bindings);
+
+test("inserting a first education block cannot inherit a rejected explicit swap's automatic degree", () => {
+  const page = educationPage([...educationBlock("g1", "old1"), ...educationBlock("g2", "old2")]);
+  const bindings = { "g1#education": "education.bachelor" };
+  const old = educationPlan(page, bindings);
+  assert.equal(old[0].entityId, "education.bachelor");
+  assert.equal(old[2].entityId, "education.master");
+  const inserted = educationPage([...educationBlock("g1", "new"), ...educationBlock("g2", "old1"), ...educationBlock("g3", "old2")]);
+  const checked = refreshBindings(old, educationPlan(inserted, bindings), bindings);
+  const current = reconcilePlan(checked.previousPlan, educationPlan(inserted, checked.bindings));
+  assert.ok(current.every((item) => item.entityId === "education.unknown" && !item.answer && !item.selected));
+  assert.deepEqual(checked.reviewKeys.sort(), ["g1#education", "g2#education", "g3#education"]);
+});
+
+test("pending identity confirmation pauses later new blocks while stable choices and other kinds survive", () => {
+  const allFacts = [...educationFacts, ...facts];
+  const prepareAll = (page, bindings = {}) => preparePlan(page, allFacts, [], "zh", bindings);
+  const page = educationPage([...educationBlock("g1", "old1"), ...educationBlock("stable", "stable"), ...snapshot().fields]);
+  const bindings = { "g1#education": "education.bachelor", "stable#education": "education.master" };
+  const old = prepareAll(page, bindings);
+  const edited = old.find((item) => item.fieldId === "a-role");
+  Object.assign(edited, { answer: "保留的手写岗位", edited: true });
+  const inserted = educationPage([...educationBlock("g1", "new"), ...educationBlock("g2", "old1"), ...educationBlock("stable", "stable"), ...snapshot().fields]);
+  const checked = refreshBindings(old, prepareAll(inserted, bindings), bindings);
+  let current = reconcilePlan(checked.previousPlan, prepareAll(inserted, checked.bindings));
+  assert.equal(current.find((item) => item.fieldId === "stable-school").entityId, "education.master");
+  assert.equal(current.find((item) => item.fieldId === "a-role").answer, "保留的手写岗位");
+  assert.equal(current.find((item) => item.fieldId === "b-company").answer, "示例乙");
+  assert.ok(!checked.reviewKeys.includes("stable#education"));
+  assert.ok(!checked.reviewKeys.some((key) => key.endsWith("#experience")));
+  const later = { ...inserted, fields: [...inserted.fields, ...educationBlock("g4", "later")] };
+  const refreshed = refreshBindings(current, prepareAll(later, checked.bindings), checked.bindings, checked.reviewKeys);
+  current = prepareAll(later, refreshed.bindings);
+  assert.equal(current.find((item) => item.fieldId === "later-school").entityId, "education.unknown");
+  assert.equal(current.find((item) => item.fieldId === "later-school").answer, "");
+  assert.ok(refreshed.reviewKeys.includes("g4#education"));
+  assert.equal(refreshed.bindings["stable#education"], "education.master");
+  assert.equal(refreshed.bindings["a#experience"], "experience.internship.0");
+});
+
+test("explicit confirmation resolves the pause and ordinary automatic slots remain available", () => {
+  const threeFacts = pageFacts({ internships: [{ companyZh: "示例甲", roleZh: "财务" },
+    { companyZh: "示例乙", roleZh: "咨询" }, { companyZh: "示例丙", roleZh: "审计" }] }, "zh");
+  const prepareThree = (page, bindings = {}) => preparePlan(page, threeFacts, [], "zh", bindings);
+  const page = snapshot(), bindings = { "a#experience": "experience.internship.1" };
+  const old = prepareThree(page, bindings);
+  const changed = structuredClone(page);
+  changed.fields[0].section = changed.fields[1].section = "新实习经历";
+  const checked = refreshBindings(old, prepareThree(changed, bindings), bindings);
+  let current = prepareThree(changed, checked.bindings), chosen = checked.bindings, reviewKeys = checked.reviewKeys;
+  for (const [key, entity] of [["a#experience", "experience.internship.1"], ["b#experience", "experience.internship.0"]]) {
+    const change = changeBinding(current, chosen, key, entity);
+    assert.equal(change.blocked, false);
+    chosen = change.bindings;
+    reviewKeys = reviewKeys.filter((entry) => entry !== key);
+    current = mergeBindingPlan(current, prepareThree(changed, chosen), key);
+  }
+  assert.deepEqual(reviewKeys, []);
+  const later = { ...changed, fields: [...changed.fields, field("c", "实习单位", "c-company"), field("c", "职务", "c-role")] };
+  const refreshed = refreshBindings(current, prepareThree(later, chosen), chosen, reviewKeys);
+  assert.deepEqual(refreshed.reviewKeys, []);
+  const result = prepareThree(later, refreshed.bindings);
+  assert.equal(result.find((item) => item.fieldId === "a-company").answer, "示例乙");
+  assert.equal(result.find((item) => item.fieldId === "b-company").answer, "示例甲");
+  assert.equal(result.find((item) => item.fieldId === "c-company").answer, "示例丙");
 });

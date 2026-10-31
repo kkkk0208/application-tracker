@@ -84,7 +84,7 @@ L0073 | });
 
 ========================================================================
 FILE: application-tracker-extension/test/bindingState.test.js
-SHA256: 32109bfc5fe09fba83e8af9ad0d10f16c3e17fcf02024be916e6151193c04a17
+SHA256: 7e8ae8548fda6bf8a95472f93f248a0aba1abf955bbed3093385c7b181a44523
 L0001 | import test from "node:test";
 L0002 | import assert from "node:assert/strict";
 L0003 | import { pageFacts, preparePlan } from "../src/assistant/planner.js";
@@ -184,7 +184,7 @@ L0096 |   }
 L0097 |   const checked = refreshBindings(old, next, { "a#experience": "experience.internship.0" });
 L0098 |   assert.equal(checked.bindings["a#experience#new title"], "experience.unknown");
 L0099 |   assert.equal(Object.hasOwn(checked.bindings, "a#experience"), false);
-L0100 |   assert.deepEqual(checked.reviewKeys, ["a#experience#new title"]);
+L0100 |   assert.deepEqual(checked.reviewKeys.sort(), ["a#experience#new title", "b#experience"]);
 L0101 | });
 L0102 | 
 L0103 | test("legacy choices without a previous control identity require confirmation", () => {
@@ -192,9 +192,82 @@ L0104 |   const next = prepare(snapshot());
 L0105 |   for (const key of ["a", "a#experience"]) {
 L0106 |     const checked = refreshBindings([], next, { [key]: "experience.internship.1" });
 L0107 |     assert.equal(checked.bindings["a#experience"], "experience.unknown");
-L0108 |     assert.deepEqual(checked.reviewKeys, ["a#experience"]);
+L0108 |     assert.deepEqual(checked.reviewKeys.sort(), ["a#experience", "b#experience"]);
 L0109 |   }
 L0110 | });
+L0111 | 
+L0112 | const educationFacts = pageFacts({ masterUniversityZh: "示例硕士大学", masterMajorZh: "硕士专业",
+L0113 |   bachelorUniversityZh: "示例本科大学", bachelorMajorZh: "本科专业" }, "zh");
+L0114 | const educationBlock = (groupId, id) => [field(groupId, "学校名称", `${id}-school`, { section: "教育经历" }),
+L0115 |   field(groupId, "专业", `${id}-major`, { section: "教育经历" })];
+L0116 | const educationPage = (fields) => ({ url: "https://bank.example/apply", fields });
+L0117 | const educationPlan = (page, bindings = {}) => preparePlan(page, educationFacts, [], "zh", bindings);
+L0118 | 
+L0119 | test("inserting a first education block cannot inherit a rejected explicit swap's automatic degree", () => {
+L0120 |   const page = educationPage([...educationBlock("g1", "old1"), ...educationBlock("g2", "old2")]);
+L0121 |   const bindings = { "g1#education": "education.bachelor" };
+L0122 |   const old = educationPlan(page, bindings);
+L0123 |   assert.equal(old[0].entityId, "education.bachelor");
+L0124 |   assert.equal(old[2].entityId, "education.master");
+L0125 |   const inserted = educationPage([...educationBlock("g1", "new"), ...educationBlock("g2", "old1"), ...educationBlock("g3", "old2")]);
+L0126 |   const checked = refreshBindings(old, educationPlan(inserted, bindings), bindings);
+L0127 |   const current = reconcilePlan(checked.previousPlan, educationPlan(inserted, checked.bindings));
+L0128 |   assert.ok(current.every((item) => item.entityId === "education.unknown" && !item.answer && !item.selected));
+L0129 |   assert.deepEqual(checked.reviewKeys.sort(), ["g1#education", "g2#education", "g3#education"]);
+L0130 | });
+L0131 | 
+L0132 | test("pending identity confirmation pauses later new blocks while stable choices and other kinds survive", () => {
+L0133 |   const allFacts = [...educationFacts, ...facts];
+L0134 |   const prepareAll = (page, bindings = {}) => preparePlan(page, allFacts, [], "zh", bindings);
+L0135 |   const page = educationPage([...educationBlock("g1", "old1"), ...educationBlock("stable", "stable"), ...snapshot().fields]);
+L0136 |   const bindings = { "g1#education": "education.bachelor", "stable#education": "education.master" };
+L0137 |   const old = prepareAll(page, bindings);
+L0138 |   const edited = old.find((item) => item.fieldId === "a-role");
+L0139 |   Object.assign(edited, { answer: "保留的手写岗位", edited: true });
+L0140 |   const inserted = educationPage([...educationBlock("g1", "new"), ...educationBlock("g2", "old1"), ...educationBlock("stable", "stable"), ...snapshot().fields]);
+L0141 |   const checked = refreshBindings(old, prepareAll(inserted, bindings), bindings);
+L0142 |   let current = reconcilePlan(checked.previousPlan, prepareAll(inserted, checked.bindings));
+L0143 |   assert.equal(current.find((item) => item.fieldId === "stable-school").entityId, "education.master");
+L0144 |   assert.equal(current.find((item) => item.fieldId === "a-role").answer, "保留的手写岗位");
+L0145 |   assert.equal(current.find((item) => item.fieldId === "b-company").answer, "示例乙");
+L0146 |   assert.ok(!checked.reviewKeys.includes("stable#education"));
+L0147 |   assert.ok(!checked.reviewKeys.some((key) => key.endsWith("#experience")));
+L0148 |   const later = { ...inserted, fields: [...inserted.fields, ...educationBlock("g4", "later")] };
+L0149 |   const refreshed = refreshBindings(current, prepareAll(later, checked.bindings), checked.bindings, checked.reviewKeys);
+L0150 |   current = prepareAll(later, refreshed.bindings);
+L0151 |   assert.equal(current.find((item) => item.fieldId === "later-school").entityId, "education.unknown");
+L0152 |   assert.equal(current.find((item) => item.fieldId === "later-school").answer, "");
+L0153 |   assert.ok(refreshed.reviewKeys.includes("g4#education"));
+L0154 |   assert.equal(refreshed.bindings["stable#education"], "education.master");
+L0155 |   assert.equal(refreshed.bindings["a#experience"], "experience.internship.0");
+L0156 | });
+L0157 | 
+L0158 | test("explicit confirmation resolves the pause and ordinary automatic slots remain available", () => {
+L0159 |   const threeFacts = pageFacts({ internships: [{ companyZh: "示例甲", roleZh: "财务" },
+L0160 |     { companyZh: "示例乙", roleZh: "咨询" }, { companyZh: "示例丙", roleZh: "审计" }] }, "zh");
+L0161 |   const prepareThree = (page, bindings = {}) => preparePlan(page, threeFacts, [], "zh", bindings);
+L0162 |   const page = snapshot(), bindings = { "a#experience": "experience.internship.1" };
+L0163 |   const old = prepareThree(page, bindings);
+L0164 |   const changed = structuredClone(page);
+L0165 |   changed.fields[0].section = changed.fields[1].section = "新实习经历";
+L0166 |   const checked = refreshBindings(old, prepareThree(changed, bindings), bindings);
+L0167 |   let current = prepareThree(changed, checked.bindings), chosen = checked.bindings, reviewKeys = checked.reviewKeys;
+L0168 |   for (const [key, entity] of [["a#experience", "experience.internship.1"], ["b#experience", "experience.internship.0"]]) {
+L0169 |     const change = changeBinding(current, chosen, key, entity);
+L0170 |     assert.equal(change.blocked, false);
+L0171 |     chosen = change.bindings;
+L0172 |     reviewKeys = reviewKeys.filter((entry) => entry !== key);
+L0173 |     current = mergeBindingPlan(current, prepareThree(changed, chosen), key);
+L0174 |   }
+L0175 |   assert.deepEqual(reviewKeys, []);
+L0176 |   const later = { ...changed, fields: [...changed.fields, field("c", "实习单位", "c-company"), field("c", "职务", "c-role")] };
+L0177 |   const refreshed = refreshBindings(current, prepareThree(later, chosen), chosen, reviewKeys);
+L0178 |   assert.deepEqual(refreshed.reviewKeys, []);
+L0179 |   const result = prepareThree(later, refreshed.bindings);
+L0180 |   assert.equal(result.find((item) => item.fieldId === "a-company").answer, "示例乙");
+L0181 |   assert.equal(result.find((item) => item.fieldId === "b-company").answer, "示例甲");
+L0182 |   assert.equal(result.find((item) => item.fieldId === "c-company").answer, "示例丙");
+L0183 | });
 
 ========================================================================
 FILE: application-tracker-extension/test/board.test.js
@@ -1481,108 +1554,3 @@ L0016 |       base: ["Hong Kong"]
 L0017 |     }
 L0018 |   }), {
 L0019 |     company: "Acme Capital Limited",
-L0020 |     role: "Graduate Analyst",
-L0021 |     base: "Hong Kong"
-L0022 |   });
-L0023 | });
-L0024 | 
-L0025 | test("generic job extraction derives company from a Moka custom-domain recruitment title", () => {
-L0026 |   assert.deepEqual(fields({
-L0027 |     documentTitle: "申万菱信基金管理有限公司-招聘",
-L0028 |     headings: ["职位申请", "量化研究员"],
-L0029 |     siteCandidates: { base: ["上海市"] }
-L0030 |   }), {
-L0031 |     company: "申万菱信基金管理有限公司",
-L0032 |     role: "量化研究员",
-L0033 |     base: "上海市"
-L0034 |   });
-L0035 | });
-L0036 | 
-L0037 | test("generic job extraction ignores generic Moka headings", () => {
-L0038 |   assert.deepEqual(fields({
-L0039 |     documentTitle: "Moka",
-L0040 |     headings: ["职位详情", "申请职位"]
-L0041 |   }), {
-L0042 |     company: "",
-L0043 |     role: "",
-L0044 |     base: ""
-L0045 |   });
-L0046 | });
-L0047 | 
-L0048 | test("generic job extraction prefers a Moka candidate-center application role over campus navigation", () => {
-L0049 |   assert.deepEqual(fields({
-L0050 |     documentTitle: "中微公司 - 校园招聘",
-L0051 |     siteCandidates: { company: ["中微公司"], role: ["2027届-财务专员（上海）", "校园"] },
-L0052 |     headings: ["投递记录"]
-L0053 |   }), {
-L0054 |     company: "中微公司",
-L0055 |     role: "2027届-财务专员（上海）",
-L0056 |     base: ""
-L0057 |   });
-L0058 | });
-L0059 | 
-L0060 | test("generic job extraction does not turn Moka campus recruitment into a role", () => {
-L0061 |   assert.deepEqual(fields({
-L0062 |     documentTitle: "中微公司 - 校园招聘",
-L0063 |     siteCandidates: { company: ["中微公司"], role: ["校园", "校园招聘"] }
-L0064 |   }), {
-L0065 |     company: "中微公司",
-L0066 |     role: "",
-L0067 |     base: ""
-L0068 |   });
-L0069 | });
-
-========================================================================
-FILE: application-tracker-extension/test/optionMatch.test.js
-SHA256: 4bd41e432b933c828b760f1e358fba5ed2a260ed46ea02f16a209e1f2a9b9083
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { optionMatch } from "../src/assistant/optionMatch.js";
-L0004 | import { OPTION_MATCH_CASES } from "./fixtures/optionMatchCases.js";
-L0005 | import { pageBridge } from "../src/assistant/pageBridge.js";
-L0006 | 
-L0007 | for (const fixture of OPTION_MATCH_CASES) {
-L0008 |   test(`optionMatch: ${fixture.name}`, () => {
-L0009 |     const before = JSON.stringify(fixture.options);
-L0010 |     assert.equal(optionMatch(fixture.options, fixture.value, fixture.context), fixture.expectedIndex < 0 ? null : fixture.options[fixture.expectedIndex]);
-L0011 |     assert.equal(JSON.stringify(fixture.options), before);
-L0012 |   });
-L0013 | }
-L0014 | 
-L0015 | test("optionMatch can be serialized without external variables", () => {
-L0016 |   const copied = Function(`return (${optionMatch.toString()})`)();
-L0017 |   for (const fixture of OPTION_MATCH_CASES) assert.equal(copied(fixture.options, fixture.value, fixture.context), fixture.expectedIndex < 0 ? null : fixture.options[fixture.expectedIndex]);
-L0018 | });
-L0019 | 
-L0020 | test("pageBridge contains the same option matcher and passes all shared cases", () => {
-L0021 |   const source = pageBridge.toString();
-L0022 |   const start = source.indexOf("function optionMatch(");
-L0023 |   assert.ok(start >= 0, "The injected bridge needs its self-contained matcher");
-L0024 |   const ending = /\n[ \t]*return unique\(matches\);[ \t]*\r?\n[ \t]*}/.exec(source.slice(start));
-L0025 |   assert.ok(ending, "The inline matcher must have its final unique-match return");
-L0026 |   const end = start + ending.index + ending[0].length;
-L0027 |   const inlineSource = source.slice(start, end);
-L0028 |   assert.equal(inlineSource.replace(/\s+/g, ""), optionMatch.toString().replace(/\s+/g, ""));
-L0029 |   const inline = Function(`return (${inlineSource})`)();
-L0030 |   for (const fixture of OPTION_MATCH_CASES) assert.equal(inline(fixture.options, fixture.value, fixture.context), fixture.expectedIndex < 0 ? null : fixture.options[fixture.expectedIndex], fixture.name);
-L0031 | });
-
-========================================================================
-FILE: application-tracker-extension/test/panelView.test.js
-SHA256: 19762b2bf297a02fe7fd231edd218c0a85cb641127bfa9dc618f97a7a1438409
-L0001 | import test from "node:test";
-L0002 | import assert from "node:assert/strict";
-L0003 | import { groupOf, buildPanelView, detectPageLanguage } from "../src/assistant/panelView.js";
-L0004 | const item = (extra = {}) => ({ fieldId: "f", supported: true, value: "", answer: "", entityId: "self", kind: "text", type: "text", labelSource: "label", status: "missing", constraints: {}, ...extra });
-L0005 | test("panel grouping preserves existing website contents before other rules", () => assert.equal(groupOf(item({ value: "saved", supported: false })), "filled"));
-L0006 | test("panel grouping directs unsupported controls to the website", () => assert.equal(groupOf(item({ supported: false })), "web"));
-L0007 | test("panel grouping brings an unsuccessful operation to attention until undone", () => {
-L0008 |   assert.equal(groupOf(item(), { status: "failed" }), "attention");
-L0009 |   assert.equal(groupOf(item(), { status: "failed", undone: true }), "optional");
-L0010 | });
-L0011 | test("panel grouping brings reviews, uncertain labels, invalid answers and unknown subjects to attention", () => {
-L0012 |   for (const extra of [{ status: "review" }, { labelSource: "none" }, { entityId: "education.unknown" }, { type: "email" }]) assert.equal(groupOf(item({ answer: "test", status: "ready", ...extra })), "attention");
-L0013 | });
-L0014 | test("panel grouping collapses reliable fillable answers", () => assert.equal(groupOf(item({ answer: "answer", status: "ready" })), "ready"));
-L0015 | test("panel grouping keeps every unanswered question together, answers needing a glance separate", () => {
-L0016 |   assert.equal(groupOf(item({ constraints: { required: true } })), "optional");

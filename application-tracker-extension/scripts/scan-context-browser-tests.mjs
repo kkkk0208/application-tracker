@@ -185,6 +185,106 @@ try {
     assert.match(item.reason, /月薪|年薪|周期/);
     assert.equal(await page.locator("#salary").inputValue(), "");
   });
+  const localSalaryLayouts = [
+    ["direct control-tail text", '<label for="salary">期望薪资</label><div class="ctl"><input id="salary">万元/年</div>'],
+    ["text inside the input table cell", '<table><tr><td><label for="salary">期望薪资</label></td><td><input id="salary">万元/年</td></tr></table>'],
+    ["the immediately following unit table cell", '<table><tr><td><label for="salary">期望薪资</label></td><td><input id="salary"></td><td>万元/年</td></tr></table>'],
+    ["an immediate span after the owning label", '<div class="field"><label>期望薪资<input id="salary"></label><span>万元/年</span></div>'],
+    ["an immediately following public help paragraph", '<div class="field"><label for="salary">期望薪资</label><input id="salary"><p class="help">请填写税前年薪，单位万元</p></div>']
+  ];
+  for (const [name, html] of localSalaryLayouts) await check("F2", `salary unit reads ${name}`, async () => {
+    const snapshot = await fixture(html);
+    const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+    console.log(`OBSERVE F2 ${name}: ${JSON.stringify({ label: salary?.label, salaryUnit: salary?.constraints.salaryUnit || null })}`);
+    assert.ok(salary?.constraints.salaryUnit, name);
+    assert.match(salary.constraints.salaryUnit, /万元/);
+    assert.match(salary.constraints.salaryUnit, /年/);
+    if (name.includes("help")) assert.match(salary.constraints.salaryUnit, /税前/);
+  });
+  await check("F2", "salary suffixes belong to the preceding control rather than the next field", async () => {
+    const snapshot = await fixture('<div class="form-row"><label>期望薪资<input id="annual"></label><span>万元/年</span><label>期望薪资<input id="monthly"></label><span>元/月</span></div>');
+    const annual = snapshot.fields.find((field) => field.identity.id === "annual");
+    const monthly = snapshot.fields.find((field) => field.identity.id === "monthly");
+    assert.match(annual.constraints.salaryUnit, /万元\/年/);
+    assert.equal(annual.constraints.salaryUnit.includes("月"), false);
+    assert.match(monthly.constraints.salaryUnit, /元\/月/);
+    assert.equal(monthly.constraints.salaryUnit.includes("年"), false);
+  });
+  await check("F2", "unrelated controls, question labels and distant hints cannot lend salary units", async () => {
+    for (const html of [
+      '<div class="form-row"><label>期望薪资<input id="salary"></label><label>月租<input id="rent"><span>万元/月</span></label></div>',
+      '<table><tr><td><label>期望薪资<input id="salary"></label></td><td>期望月薪</td><td><input id="other"></td></tr></table>',
+      '<div class="field"><label>期望薪资<input id="salary"></label><p>不相关的说明</p><p class="help">万元/年</p></div>',
+      '<div class="field"><label>期望薪资<input id="salary"></label><p class="help" style="margin-top:300px">万元/年</p></div>',
+      '<div class="field"><label>期望薪资<input id="salary"></label><span hidden>万元/年</span></div>',
+      '<div class="ctl"><label for="salary">期望薪资</label><input id="salary"><input id="other" value="PRIVATE_USD_7731"><span>万元/年</span></div>'
+    ]) {
+      const snapshot = await fixture(html);
+      const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+      assert.equal(salary.constraints.salaryUnit, undefined, html);
+    }
+  });
+  await check("F2", "newly supported local units invalidate confirmation when their text changes", async () => {
+    for (const html of [
+      '<label for="salary">期望薪资</label><div class="ctl"><input id="salary" type="number"><span id="unit">万元/年</span></div>',
+      '<table><tr><td><label for="salary">期望薪资</label></td><td><input id="salary" type="number"></td><td id="unit">万元/年</td></tr></table>',
+      '<div class="field"><label>期望薪资<input id="salary" type="number"></label><p class="help" id="unit">请填写税前年薪，单位万元</p></div>'
+    ]) {
+      const snapshot = await fixture(html);
+      const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+      assert.ok(salary.constraints.salaryUnit, html);
+      await page.locator("#unit").evaluate((node) => { node.textContent = "HKD per month"; });
+      const result = await page.evaluate(pageBridge, { action: "fill", token: snapshot.token, scanId: snapshot.scanId, url: snapshot.url, fieldId: salary.fieldId, operationId: "f2-changed-unit", value: "30" });
+      assert.notEqual(result.status, "verified");
+      assert.equal(await page.locator("#salary").inputValue(), "");
+    }
+  });
+  await check("F2", "a visible widget with a hidden internal input keeps its local addon", async () => {
+    const snapshot = await fixture('<div class="ant-form-item"><label>Expected salary</label><div class="ant-input-group"><div class="ant-select" role="combobox" aria-label="Expected salary"><input type="hidden" value="PRIVATE_USD_MONTH_7731"><span class="ant-select-selection-item">请选择</span></div><span class="ant-input-group-addon">HKD per month</span></div></div>');
+    const salary = snapshot.fields.find((field) => field.kind === "custom-select");
+    assert.match(salary.constraints.salaryUnit, /HKD/);
+    assert.match(salary.constraints.salaryUnit, /per month/);
+    assert.equal(salary.constraints.salaryUnit.includes("PRIVATE"), false);
+  });
+  await check("F2", "public qualifier conflicts are retained and current values never supply units", async () => {
+    const snapshot = await fixture('<div class="field"><label>期望薪资<input id="salary" placeholder="单位：万元/年" value="PRIVATE_USD_20000_per_month"></label><p class="help">请填写不含奖金的税前月薪，单位元</p></div>');
+    const salary = snapshot.fields.find((field) => field.identity.id === "salary");
+    assert.match(salary.constraints.salaryUnit, /万元\/年/);
+    assert.match(salary.constraints.salaryUnit, /不含奖金/);
+    assert.match(salary.constraints.salaryUnit, /月薪/);
+    assert.equal(/PRIVATE|USD|20000|per month/.test(salary.constraints.salaryUnit), false);
+    const blank = { ...salary, value: "" };
+    const [item] = preparePlan({ ...snapshot, fields: [blank] }, pageFacts({ commonAnswers: { expectedSalary: { zh: "税前年薪30万元" } } }, "zh"), [], "zh");
+    assert.equal(item.answer, "");
+    assert.match(item.reason, /冲突|口径/);
+  });
+  await check("F2DATA", "a data-unit suffix is not a prepend for the next salary field", async () => {
+    const snapshot = await fixture('<div class="form-row"><label>期望薪资<input id="annual"></label><span data-unit>万元/年</span><label>期望薪资<input id="monthly" type="number"></label><span>元/月</span></div>');
+    const annual = snapshot.fields.find((field) => field.identity.id === "annual");
+    const monthly = snapshot.fields.find((field) => field.identity.id === "monthly");
+    console.log(`OBSERVE F2DATA paired: ${JSON.stringify({ annual: annual.constraints.salaryUnit || null, monthly: monthly.constraints.salaryUnit || null })}`);
+    assert.equal(annual.constraints.salaryUnit, "万元/年");
+    assert.equal(monthly.constraints.salaryUnit, "元/月");
+  });
+  await check("F2DATA", "an unassociated data-unit suffix cannot supply a missing next-field unit", async () => {
+    const snapshot = await fixture('<div class="form-row"><label>期望薪资<input id="annual"></label><span data-unit>万元/年</span><label>期望薪资<input id="monthly" type="number"></label></div>');
+    const monthly = snapshot.fields.find((field) => field.identity.id === "monthly");
+    console.log(`OBSERVE F2DATA missing: ${JSON.stringify({ monthly: monthly.constraints.salaryUnit || null })}`);
+    assert.equal(monthly.constraints.salaryUnit, undefined);
+  });
+  await check("F2DATA", "an explicit local prepend remains supported", async () => {
+    const snapshot = await fixture('<div class="form-row"><label>期望薪资<input id="annual"></label><span data-unit>万元/年</span><div class="monthly-control"><span class="el-input-group__prepend">HKD per month</span><label>期望薪资<input id="monthly" type="number"></label></div></div>');
+    const monthly = snapshot.fields.find((field) => field.identity.id === "monthly");
+    assert.match(monthly.constraints.salaryUnit, /HKD per month/);
+    assert.equal(monthly.constraints.salaryUnit.includes("万元"), false);
+  });
+  await check("F2DATA", "a prepend class cannot establish ownership across a row with other controls", async () => {
+    for (const suffix of ["<span>元/月</span>", ""]) {
+      const snapshot = await fixture(`<div class="form-row"><label>期望薪资<input id="annual"></label><span class="el-input-group__prepend">万元/年</span><label>期望薪资<input id="monthly" type="number"></label>${suffix}</div>`);
+      const monthly = snapshot.fields.find((field) => field.identity.id === "monthly");
+      assert.equal(monthly.constraints.salaryUnit, suffix ? "元/月" : undefined);
+    }
+  });
 } finally {
   await browser.close();
   await new Promise((resolve) => server.close(resolve));

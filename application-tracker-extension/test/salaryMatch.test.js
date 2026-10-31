@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { isSalaryField, isDirectSalaryQuestion, salaryAnswerFor, salaryQuestionsCompatible } from "../src/assistant/salaryMatch.js";
 import { pageFacts, preparePlan, scopeFor, acceptAiItems, MEMORY_SCOPE_VERSION } from "../src/assistant/planner.js";
+import { finalizePreview } from "../src/assistant/preview.js";
 
 const url = "https://salary.example/apply?job=one";
 const field = (label = "期望薪资", { type = "text", salaryUnit = "", kind = "text", ...extra } = {}) => ({
@@ -168,4 +169,80 @@ test("legacy AI option proposals cannot bypass salary units or choose an unrelat
   assert.equal(acceptAiItems({ items: [proposal("a")] }, [ranges], facts("20万元/年")).accepted.length, 0);
   const prose = { ...prepared, kind: "textarea", type: "textarea", narrative: true, options: [] };
   assert.equal(acceptAiItems({ items: [{ ...proposal(null), kind: "draft", text: "虚构的100万美元" }] }, [prose], source).accepted.length, 0);
+});
+
+test("a text answer cannot lose salary terms supplied only by its source question", () => {
+  const cases = [
+    [field(), memory("期望薪资（万元/年）", "30"), /薪资周期/],
+    [field("期望薪资（万元）"), memory("期望薪资（万元/年）", "30万元"), /薪资周期/],
+    [field("期望月薪（元）"), memory("期望月薪（税前，元）", "月薪20000元"), /税前或税后/],
+    [field("期望年薪"), memory("期望年薪（万）", "30/年"), /金额单位/],
+    [field("期望薪资（千）"), memory("期望薪资（HKD，千）", "30千"), /币种/],
+    [field("期望月薪"), memory("期望月薪（元）", "20000"), /金额单位/]
+  ];
+  for (const [item, saved, reason] of cases) {
+    const snapshot = JSON.stringify(saved);
+    const direct = salaryAnswerFor(item, saved.answer, { question: saved.question });
+    assert.equal(direct.ok, false, saved.question); assert.match(direct.reason, reason);
+    const local = finalizePreview([plan(item, "", [saved])])[0];
+    assert.equal(local.answer, ""); assert.equal(local.selected, false);
+    const otherJob = plan(item, "", [{ ...saved, scope: scopeFor("https://other.example/job=two") }]);
+    assert.equal(otherJob.answer, ""); assert.equal(otherJob.memorySuggestion, undefined);
+    assert.equal(JSON.stringify(saved), snapshot, "checking the answer does not rewrite the stored memory");
+  }
+});
+
+test("complete salary answers and explicitly matching page units remain usable", () => {
+  for (const [item, saved] of [
+    [field(), memory("期望薪资（万元/年）", "30万元/年")],
+    [field(), memory("期望薪资（税前，万元/年）", "税前年薪30万元")],
+    [field("期望月薪"), memory("期望月薪（元）", "月薪20000元")],
+    [field("期望薪资", { salaryUnit: "万元/年" }), memory("期望薪资（万元/年）", "30")]
+  ]) {
+    assert.equal(plan(item, "", [saved]).answer, saved.answer);
+    const other = plan(item, "", [{ ...saved, scope: scopeFor("https://other.example/job=two") }]);
+    assert.equal(other.answer, ""); assert.equal(other.selected, false);
+    assert.equal(other.memorySuggestion?.answer, saved.answer, "an offered answer retains the complete original terms");
+  }
+});
+
+test("a numeric answer cannot strip tax qualifications absent from the page", () => {
+  const item = field("期望年薪", { type: "number", salaryUnit: "万元/年" });
+  for (const value of ["税前年薪30万元", "到手年薪30万元"]) denied(item, value, /网页未注明税前或税后/);
+  const saved = memory("期望年薪（税前，万元）", "30");
+  const result = salaryAnswerFor(item, saved.answer, { question: saved.question });
+  assert.equal(result.ok, false); assert.match(result.reason, /网页未注明税前或税后/);
+  assert.equal(plan(item, "", [saved]).answer, "");
+  assert.equal(plan(item, "", [{ ...saved, scope: scopeFor("https://other.example/job=two") }]).memorySuggestion, undefined);
+  const explicit = field("期望年薪（税前）", { type: "number", salaryUnit: "万元/年" });
+  assert.equal(salaryAnswerFor(explicit, "税前年薪30万元").answer, "30");
+  assert.equal(salaryAnswerFor(explicit, saved.answer, { question: saved.question }).answer, "30");
+});
+
+test("a salary choice accepts only one available whole-text negotiable option", () => {
+  const item = field("期望薪资", { kind: "select", type: "select-one", options: [{ text: "面议" }, { text: "10-20万/年" }] });
+  assert.equal(salaryAnswerFor(item, "面议").answer, "面议");
+  assert.equal(plan(item, "面议").answer, "面议"); assert.equal(plan(item, "面议").status, "review");
+  for (const options of [[{ text: "面议" }, { text: "面议" }], [{ text: "面议", disabled: true }],
+    [{ text: "Negotiable" }], [{ text: "面议（另加奖金）" }], [{ text: "待遇另议", value: "面议" }]]) {
+    denied({ ...item, options }, "面议", /唯一可选的同字/);
+  }
+  assert.equal(salaryAnswerFor({ ...item, options: [{ text: "面议", disabled: true }, { text: "面议" }] }, "面议").answer, "面议");
+  denied({ ...item, type: "number" }, "面议", /数字输入框/);
+  denied({ ...item, constraints: { multiple: true } }, "面议", /网页选项/);
+});
+
+test("starting salary is a salary title but does not establish a minimum", () => {
+  for (const label of ["期望起薪", "起薪要求（月薪）", "期望起始工资", "Expected starting salary", "Starting pay"]) {
+    assert.equal(isSalaryField(field(label)), true, label);
+    assert.equal(isDirectSalaryQuestion(label), true, label);
+  }
+  const starting = field("期望起薪（月薪）");
+  assert.equal(plan(starting, "月薪20000元").answer, "月薪20000元", "an explicit same-period expected salary can be reused");
+  denied(field("最低期望年薪（万元）"), "起薪年薪30万元", /最低或最高/);
+  assert.equal(salaryAnswerFor(field("期望年薪（万元）"), "起薪年薪30万元").ok, true);
+  for (const label of ["父亲起薪", "当前起薪", "Previous starting salary", "是否接受起薪"]) {
+    assert.equal(isDirectSalaryQuestion(label), false, label);
+    assert.equal(plan(field(label), "月薪20000元").answer, "", label);
+  }
 });

@@ -2,6 +2,42 @@
 ========================================================================
 FILE: application-tracker-extension/src/sidepanel/assistant.js (continued)
 SHA256: ccfc6c82b735bb778eb3c168f14bf42da7aa4469f894ba322acf3b03a6bf11f3
+L0727 |   if (use && session && !session.stale) {
+L0728 |     const item = session.plan.find((candidate) => candidate.fieldId === use.closest("[data-id]")?.dataset.id);
+L0729 |     if (!item?.memorySuggestion || item.answer) return;
+L0730 |     Object.assign(item, { answer: item.memorySuggestion.answer, source: "已确认问答记忆 · 其他岗位", memoryId: item.memorySuggestion.memoryId, memoryVersion: item.memorySuggestion.memoryVersion,
+L0731 |       status: "review", reason: "这条答案来自别的岗位，已由你选择使用", edited: true, selectionExplicit: true });
+L0732 |     item.selected = isFillable(item);
+L0733 |     session.bindings = freezeEditedBindings(session.plan, session.bindings);
+L0734 |     render(); await persist(); return;
+L0735 |   }
+L0736 |   const toggle = event.target.closest("[data-group-toggle]");
+L0737 |   if (toggle && session) {
+L0738 |     const id = toggle.dataset.groupToggle;
+L0739 |     const opened = new Set(session.openGroups || ["attention", "optional"]);
+L0740 |     if (opened.has(id)) opened.delete(id); else opened.add(id);
+L0741 |     session.openGroups = [...opened]; session.showAll = false;
+L0742 |     render(); await persist(); return;
+L0743 |   }
+L0744 |   if (event.target.closest("[data-more-toggle]") && session) {
+L0745 |     session.attentionMore = !session.attentionMore;
+L0746 |     if (!session.attentionMore) session.showAll = false;
+L0747 |     render(); await persist(); return;
+L0748 |   }
+L0749 |   const source = event.target.closest("[data-source-toggle]");
+L0750 |   if (source && session) {
+L0751 |     const card = source.closest("[data-id]");
+L0752 |     const opened = new Set(session.sourceOpen || []);
+L0753 |     if (opened.has(card.dataset.id)) opened.delete(card.dataset.id); else opened.add(card.dataset.id);
+L0754 |     session.sourceOpen = [...opened]; card.classList.toggle("source-open", opened.has(card.dataset.id));
+L0755 |     await persist(); return;
+L0756 |   }
+L0757 |   if (!event.target.matches("[data-locate]")) return;
+L0758 |   const item = session.plan.find((p) => p.fieldId === event.target.closest("[data-id]").dataset.id);
+L0759 |   await chrome.tabs.update(targetId, { active: true });
+L0760 |   await fieldAction(session.snapshot, item, "locate");
+L0761 | }));
+L0762 | $("questions").addEventListener("keydown", (event) => {
 L0763 |   if (event.target.matches("[data-source-toggle]") && ["Enter", " "].includes(event.key)) { event.preventDefault(); event.target.click(); }
 L0764 | });
 L0765 | $("resultList").addEventListener("click", run(async (event) => {

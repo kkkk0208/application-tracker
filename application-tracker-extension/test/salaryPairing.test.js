@@ -133,3 +133,39 @@ test("a canonical expected-salary fact cannot answer another person's, historica
   const own = proposal({ source: "fact", label: "Expected salary (HKD per month)", language: "en", value: "HKD30000 per month" });
   assert.equal(own.accepted.find((item) => item.answer)?.answer, "HKD30000 per month");
 });
+
+test("AI cannot discard source-only salary units when returning a text memory", () => {
+  rejectsAnswer({ source: "memory", label: "期望薪资", question: "期望薪资（万元/年）", value: "30" });
+  rejectsAnswer({ source: "memory", label: "期望月薪", question: "期望月薪（元）", value: "20000" });
+  const complete = proposal({ source: "memory", label: "期望薪资", question: "期望薪资（万元/年）", value: "30万元/年" });
+  assert.equal(complete.accepted.find((item) => item.answer)?.answer, "30万元/年");
+  const pageHasUnits = proposal({ source: "memory", label: "期望薪资", question: "期望薪资（万元/年）", value: "30", constraints: { salaryUnit: "万元/年" } });
+  assert.equal(pageHasUnits.accepted.find((item) => item.answer)?.answer, "30");
+});
+
+test("AI cannot strip tax qualifications into a numeric answer when the page leaves tax unspecified", () => {
+  for (const source of ["fact", "memory"]) {
+    rejectsAnswer({ source, label: "期望年薪", type: "number", constraints: { salaryUnit: "万元/年" },
+      question: "期望年薪（税前，万元）", value: "税前年薪30万元" });
+  }
+  rejectsAnswer({ source: "memory", label: "期望年薪", type: "number", constraints: { salaryUnit: "万元/年" },
+    question: "期望年薪（税前，万元）", value: "30" });
+});
+
+test("AI may use an exact negotiable choice but cannot guess a synonym or ambiguous choice", () => {
+  for (const source of ["fact", "memory"]) {
+    const exact = { source, value: "面议", kind: "select", options: [{ text: "面议" }, { text: "10-20万/年" }] };
+    const result = proposal(exact);
+    assert.equal(result.accepted.find((item) => item.answer)?.answer, "面议");
+    assert.equal(result.accepted.find((item) => item.answer)?.status, "review");
+    rejectsAnswer({ ...exact, options: [{ text: "Negotiable" }] });
+    rejectsAnswer({ ...exact, options: [{ text: "面议" }, { text: "面议" }] });
+  }
+});
+
+test("AI can reuse same-period expected starting salary without treating it as a minimum", () => {
+  const input = { source: "fact", label: "期望起薪（月薪）", value: "月薪20000元" };
+  assert.equal(proposal(input).accepted.find((item) => item.answer)?.answer, "月薪20000元");
+  rejectsAnswer({ ...input, label: "最低期望起薪（月薪）" });
+  rejectsAnswer({ ...input, label: "Previous starting salary" });
+});

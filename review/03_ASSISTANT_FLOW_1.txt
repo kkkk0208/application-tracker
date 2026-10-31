@@ -251,7 +251,7 @@ L0029 | });
 
 ========================================================================
 FILE: application-tracker-extension/src/assistant/bindingState.js
-SHA256: bffe453156991dda57672b2b66101e60339b34a9d1436ee0496fadbbe3092c96
+SHA256: abd21699aa980cbdb66fc6c3bed463f7c0587750cf5386f84601f099ba5bdfb5
 L0001 | import { finalizePreview } from "./preview.js";
 L0002 | 
 L0003 | const kindOf = (entity = "") => /^(education|experience)\./.exec(entity)?.[1] || "";
@@ -360,8 +360,18 @@ L0105 |       const overlaps = newBlocks.filter((block) => block.kind === old.ki
 L0106 |       reject(old, overlaps.length ? overlaps : newBlocks.filter((block) => block.groupId === old.groupId && block.kind === old.kind));
 L0107 |     }
 L0108 |   }
-L0109 |   return { bindings: retained, reviewKeys: [...review], previousPlan: previous.filter((item) => !resetOld.has(item.bindingKey)) };
-L0110 | }
+L0109 |   // A rejected identity also invalidates page-order inference for its list.
+L0110 |   // Otherwise an inserted block can inherit the discarded choice's old slot.
+L0111 |   // Stable explicit/edited choices remain usable; every other block of that
+L0112 |   // kind waits for confirmation, including new blocks on later refreshes.
+L0113 |   const reviewKinds = new Set(newBlocks.filter((block) => review.has(block.key)).map((block) => block.kind));
+L0114 |   for (const block of newBlocks) {
+L0115 |     if (!reviewKinds.has(block.kind) || Object.hasOwn(retained, block.key)) continue;
+L0116 |     retained[block.key] = `${block.kind}.unknown`;
+L0117 |     review.add(block.key);
+L0118 |   }
+L0119 |   return { bindings: retained, reviewKeys: [...review], previousPlan: previous.filter((item) => !resetOld.has(item.bindingKey)) };
+L0120 | }
 
 ========================================================================
 FILE: application-tracker-extension/src/assistant/dateValue.js
@@ -1286,14 +1296,3 @@ L0027 |
 L0028 | export function entityLabel(entity = "self") {
 L0029 |   const labels = { self: "本人", "education.master": "硕士教育", "education.bachelor": "本科教育",
 L0030 |     "education.unknown": "教育经历（待指定）", "experience.unknown": "实习经历（待指定）",
-L0031 |     "family.father": "父亲", "family.mother": "母亲", "family.unknown": "家庭成员（待指定）" };
-L0032 |   if (labels[entity]) return labels[entity];
-L0033 |   const match = /^experience\.[^.]+\.(\d+)$/.exec(entity);
-L0034 |   return match ? `实习经历 ${Number(match[1]) + 1}` : "其他资料主体";
-L0035 | }
-
-========================================================================
-FILE: application-tracker-extension/src/assistant/recordDraft.js
-SHA256: fc8ebe94b0745cc25073a4332621d5d7816d4b697837656dd8a0fedcacd974d7
-L0001 | import { DEFAULT_STATUS } from "../constants.js";
-L0002 | import { toDateInputValue } from "../dateUtils.js";

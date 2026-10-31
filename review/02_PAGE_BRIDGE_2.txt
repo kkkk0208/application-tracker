@@ -1,37 +1,92 @@
 
 ========================================================================
 FILE: application-tracker-extension/src/assistant/pageBridge.js (continued)
-SHA256: c4e1319023fd66f10ab0eafcc171d34f0dae3b275974e259d4c9560538e04f8b
-L1255 |       result = { ...fail(error.message, error.code === "USER_EDITED" ? "skipped" : "failed", error.code, !!error.retryable), ...(entry ? { before, after: descriptor(entry).value, rebound: !!entry.rebound } : {}) };
-L1256 |     } finally {
-L1257 |       beforeCleanupAfter = result?.after;
-L1258 |       if (scope) { await restoreMenu(entry, scope); scope.release(); }
-L1259 |       state.busy = false;
-L1260 |     }
-L1261 |     if (scope && entry && result) {
-L1262 |       try {
-L1263 |         const after = read(entry);
-L1264 |         if (scope.userEdited) result = { ...fail("关闭控件期间检测到手动修改，已保留网页内容", "skipped", "USER_EDITED"), before, after };
-L1265 |         else if (result.status === "verified") {
-L1266 |           resolve(true, after);
-L1267 |           if (after !== beforeCleanupAfter) result = { ...fail("关闭控件后网页值发生变化，请核对", "failed", "VALUE_NOT_RETAINED"), before, after, undoable: false };
-L1268 |         }
-L1269 |       } catch (error) { result = { ...fail(error.message, "failed", error.code || "FIELD_CHANGED"), before, after: result.after, undoable: false }; }
-L1270 |     }
-L1271 |     if (result?.status === "failed") {
-L1272 |       result.undoable = false;
-L1273 |       if (request.action === "fill" && entry && scope?.wroteValue && !scope.userEdited && !["USER_EDITED", "VALUE_CHANGED", "FIELD_CHANGED", "TARGET_CHANGED"].includes(result.code)) {
-L1274 |         try {
-L1275 |           const after = read(entry);
-L1276 |           resolve(true, after);
-L1277 |           result.after = after;
-L1278 |           result.undoable = typeof before === "string" && before !== after && after === beforeCleanupAfter && (result.code !== "VALUE_NOT_RETAINED" || after === scope.expected);
-L1279 |         } catch { /* A stale target cannot safely be claimed for undo. */ }
-L1280 |       }
-L1281 |     }
-L1282 |     state.operations.set(request.operationId, result);
-L1283 |     if (state.operations.size > 500) state.operations.delete(state.operations.keys().next().value);
-L1284 |     return result;
-L1285 |   }
-L1286 |   throw new Error("不支持的申请助手操作");
-L1287 | }
+SHA256: 7da8be15157bb2b1424d3cb7a736fe596e233996ebe1cbe1d880e19706b4e9a7
+L1250 |       if (!restored) throw problem("MENU_RESTORE_FAILED", "已读取候选，但菜单无法安全恢复，请在网页关闭菜单后重新识别");
+L1251 |       scope.guard();
+L1252 |       entry.inspectedOptions = options;
+L1253 |       entry.optionsQuery = request.query || "";
+L1254 |       const field = descriptor(entry);
+L1255 |       entry.snapshot = field;
+L1256 |       entry.signature = signature(field);
+L1257 |       result = { status: "inspected", code: "OPTIONS_INSPECTED", retryable: false, field, options, query: entry.optionsQuery, restored: true, rebound: !!entry.rebound };
+L1258 |     } catch (error) {
+L1259 |       result = fail(error.message, error.code === "USER_EDITED" ? "skipped" : "failed", error.code, !!error.retryable);
+L1260 |     } finally {
+L1261 |       if (scope) {
+L1262 |         if (!restored) restored = await restoreMenu(entry, scope);
+L1263 |         if (restored && result?.code === "MENU_RESTORE_FAILED" && inspectedOptions && !scope.userEdited) {
+L1264 |           try {
+L1265 |             scope.guard();
+L1266 |             entry.inspectedOptions = inspectedOptions;
+L1267 |             entry.optionsQuery = request.query || "";
+L1268 |             const field = descriptor(entry);
+L1269 |             entry.snapshot = field;
+L1270 |             entry.signature = signature(field);
+L1271 |             result = { status: "inspected", code: "OPTIONS_INSPECTED", retryable: false, field, options: inspectedOptions, query: entry.optionsQuery, restored: true, rebound: !!entry.rebound };
+L1272 |           } catch (error) { result = fail(error.message, error.code === "USER_EDITED" ? "skipped" : "failed", error.code, !!error.retryable); }
+L1273 |         }
+L1274 |         scope.release();
+L1275 |         if (!scope.userEdited && focused?.isConnected && focused !== document.body) focused.focus({ preventScroll: true });
+L1276 |       }
+L1277 |       state.busy = false;
+L1278 |     }
+L1279 |     return { ...result, restored };
+L1280 |   }
+L1281 |   if (request.action === "fill" || request.action === "undo") {
+L1282 |     assertTarget();
+L1283 |     if (state.operations.has(request.operationId)) return state.operations.get(request.operationId);
+L1284 |     if (state.busy) return fail("此页面已有填写操作正在进行", "skipped", "BUSY", true);
+L1285 |     state.busy = true;
+L1286 |     let result;
+L1287 |     let entry;
+L1288 |     let before;
+L1289 |     let scope;
+L1290 |     let beforeCleanupAfter;
+L1291 |     try {
+L1292 |       entry = resolve(true, request.action === "undo" ? request.expected : undefined);
+L1293 |       before = read(entry);
+L1294 |       const undo = request.action === "undo";
+L1295 |       if (before !== (undo ? request.expected : entry.baseline) || (!undo && before !== "")) result = fail("网页已有内容或已被修改，保留原值", "skipped", "USER_EDITED");
+L1296 |       else {
+L1297 |         if (typeof request.value !== "string" || (!undo && !request.value.trim())) throw problem("ANSWER_INVALID", "答案为空或格式不正确");
+L1298 |         const maxLength = descriptor(entry).constraints.maxLength;
+L1299 |         if (maxLength && request.value.length > maxLength) throw problem("ANSWER_TOO_LONG", "答案超过网页字数限制");
+L1300 |         scope = transaction(entry, before);
+L1301 |         await write(entry, request.value, undo, scope);
+L1302 |         result = { ...await verify(entry, request.value, undo, scope), before, after: read(entry), rebound: !!entry.rebound, retries: scope.retries || 0 };
+L1303 |       }
+L1304 |     } catch (error) {
+L1305 |       result = { ...fail(error.message, error.code === "USER_EDITED" ? "skipped" : "failed", error.code, !!error.retryable), ...(entry ? { before, after: descriptor(entry).value, rebound: !!entry.rebound } : {}) };
+L1306 |     } finally {
+L1307 |       beforeCleanupAfter = result?.after;
+L1308 |       if (scope) { await restoreMenu(entry, scope); scope.release(); }
+L1309 |       state.busy = false;
+L1310 |     }
+L1311 |     if (scope && entry && result) {
+L1312 |       try {
+L1313 |         const after = read(entry);
+L1314 |         if (scope.userEdited) result = { ...fail("关闭控件期间检测到手动修改，已保留网页内容", "skipped", "USER_EDITED"), before, after };
+L1315 |         else if (result.status === "verified") {
+L1316 |           resolve(true, after);
+L1317 |           if (after !== beforeCleanupAfter) result = { ...fail("关闭控件后网页值发生变化，请核对", "failed", "VALUE_NOT_RETAINED"), before, after, undoable: false };
+L1318 |         }
+L1319 |       } catch (error) { result = { ...fail(error.message, "failed", error.code || "FIELD_CHANGED"), before, after: result.after, undoable: false }; }
+L1320 |     }
+L1321 |     if (result?.status === "failed") {
+L1322 |       result.undoable = false;
+L1323 |       if (request.action === "fill" && entry && scope?.wroteValue && !scope.userEdited && !["USER_EDITED", "VALUE_CHANGED", "FIELD_CHANGED", "TARGET_CHANGED"].includes(result.code)) {
+L1324 |         try {
+L1325 |           const after = read(entry);
+L1326 |           resolve(true, after);
+L1327 |           result.after = after;
+L1328 |           result.undoable = typeof before === "string" && before !== after && after === beforeCleanupAfter && (result.code !== "VALUE_NOT_RETAINED" || after === scope.expected);
+L1329 |         } catch { /* A stale target cannot safely be claimed for undo. */ }
+L1330 |       }
+L1331 |     }
+L1332 |     state.operations.set(request.operationId, result);
+L1333 |     if (state.operations.size > 500) state.operations.delete(state.operations.keys().next().value);
+L1334 |     return result;
+L1335 |   }
+L1336 |   throw new Error("不支持的申请助手操作");
+L1337 | }
