@@ -4,6 +4,8 @@ export const QUESTION_MEMORY_STORAGE_KEY = "applicationTracker.questionMemory";
 export const AI_SETTINGS_STORAGE_KEY = "applicationTracker.aiSettings";
 export const AI_PROFILE_MEMORY_STORAGE_KEY = "applicationTracker.aiProfileMemory";
 
+export const APPLICATION_TYPES = ["秋招", "暑期实习", "日常实习", "寒假实习"];
+
 export const STATUSES = [
   { key: "applied", label: "已投递 / Applied" },
   { key: "oa", label: "OA / 笔试 / Online Assessment" },

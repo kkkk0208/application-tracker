@@ -159,13 +159,26 @@ export function splitGroupsFor(fields = []) {
   }
   return new Set([...sections].filter(([, bySection]) => [...bySection.values()].filter(Boolean).length >= 2).map(([key]) => key));
 }
+const EXPERIENCE_CONTEXT = /实习|工作经历|internship|work experience|employment/;
+const WORKING_EXPERIENCE_HEADING = /^working experience(?: \d+)?$/;
+
+function blockHeading(field, label = normalize(field.label), cleaned = normalize(cleanQuestion(field.label))) {
+  // A fieldset legend can be the question itself instead of a block heading.
+  const group = normalize(field.group);
+  return group !== label && group !== cleaned ? group : "";
+}
+
+function hasWorkingExperienceHeading(section, group, context) {
+  return !EXPERIENCE_CONTEXT.test(context)
+    && (WORKING_EXPERIENCE_HEADING.test(section) || WORKING_EXPERIENCE_HEADING.test(group));
+}
+
 export function interpretField(field, fields = [], bindings = {}, options = {}) {
   const label = normalize(field.label);
   const cleaned = normalize(cleanQuestion(field.label));
-  // A fieldset legend often is the question itself; it is not block context.
-  const ownGroup = normalize(field.group);
-  const blockGroup = ownGroup && ownGroup !== label && ownGroup !== cleaned ? ownGroup : "";
-  const context = normalize(`${field.section} ${blockGroup}`);
+  const blockGroup = blockHeading(field, label, cleaned);
+  const section = normalize(field.section);
+  const context = normalize(`${section} ${blockGroup}`);
   let entityId = "self";
   const subjectText = `${label} ${context}`;
   if (/父亲|father|母亲|mother|家庭|family|紧急联系人|emergency contact/.test(subjectText)) entityId = /父亲|father/.test(subjectText) ? "family.father" : /母亲|mother/.test(subjectText) ? "family.mother" : "family.unknown";
@@ -178,7 +191,9 @@ export function interpretField(field, fields = [], bindings = {}, options = {}) 
   if (/民族|ethnicity|出生|birth|身份证|national id|奖惩|处分|disciplin|award|证书|certificat|研究|research/.test(label)) intent = "";
   const baseIntent = intent;
   const education = /学校|教育|学历|本科|硕士|学士|education|bachelor|master|university|college/.test(context) || ["university", "degree", "major", "graduation_date", "study_period"].includes(intent);
-  const experience = /实习|工作经历|internship|work experience|employment/.test(context) || ["company", "role", "description", "period"].includes(intent);
+  const experienceQuestion = !intent || ENTITY_INTENTS.includes(intent) || intent === "common_answer.expectedSalary" && ruleConfidence === "low";
+  const experience = EXPERIENCE_CONTEXT.test(context) || ["company", "role", "description", "period"].includes(intent)
+    || experienceQuestion && hasWorkingExperienceHeading(section, blockGroup, context);
   const explicitFor = (kind) => {
     if (!kind) return "";
     const own = bindings[bindingKeyFor(field, kind, options.splitGroups)];
@@ -321,6 +336,17 @@ export function derivedFacts(facts = []) {
 const BLOCK_CONTEXT = { education: /教育|学历|学校|education|academic/i, experience: /实习|工作经历|工作经验|internship|work experience|employment|professional experience/i };
 const BLOCK_ANCHOR = { education: "university", experience: "company" };
 const CHRONOLOGICAL = /从本科|由低到高|按时间顺序|时间先后|chronolog|oldest first/i;
+const hasExperienceGroupingConflict = (block) => block.workingExperienceHeading
+  && [...block.experienceAnchors.values()].some((ids) => ids.size > 1);
+
+function experienceAnchor(field, meaning) {
+  if (meaning.ruleConfidence !== "high" || ["none", "placeholder"].includes(field.labelSource)) return "";
+  const intent = meaning.baseIntent;
+  if (intent === "company") return intent;
+  // A set of year/month/day controls is one date, rather than several dates.
+  return !field.datePart && !field.dateRange && field.type !== "time" && ["start_date", "end_date"].includes(intent) ? intent : "";
+}
+
 // Education and internship blocks on the page, in page order. Each block is
 // what one "经历对应" choice covers.
 export function experienceBlocks(fields = [], meanings = []) {
@@ -329,8 +355,17 @@ export function experienceBlocks(fields = [], meanings = []) {
     const meaning = meanings[index];
     const kind = entityKind(meaning?.baseEntityId);
     if (!kind || !meaning.bindingKey) return;
-    if (!blocks.has(meaning.bindingKey)) blocks.set(meaning.bindingKey, { key: meaning.bindingKey, kind, groupId: field.groupId, section: field.section || "", group: field.group || "", fieldIds: [], entities: new Set(), intents: [], values: [], text: "", visual: false });
+    if (!blocks.has(meaning.bindingKey)) blocks.set(meaning.bindingKey, { key: meaning.bindingKey, kind, groupId: field.groupId, section: field.section || "", group: field.group || "", fieldIds: [], entities: new Set(), intents: [], values: [], text: "", visual: false, workingExperienceHeading: false, experienceAnchors: new Map() });
     const block = blocks.get(meaning.bindingKey);
+    if (kind === "experience") {
+      const section = normalize(field.section), group = blockHeading(field);
+      block.workingExperienceHeading ||= hasWorkingExperienceHeading(section, group, `${section} ${group}`);
+      const anchor = experienceAnchor(field, meaning);
+      if (anchor) {
+        if (!block.experienceAnchors.has(anchor)) block.experienceAnchors.set(anchor, new Set());
+        block.experienceAnchors.get(anchor).add(field.fieldId);
+      }
+    }
     block.fieldIds.push(field.fieldId);
     block.entities.add(meaning.baseEntityId);
     if (meaning.baseIntent) block.intents.push(meaning.baseIntent);
@@ -343,16 +378,16 @@ export function experienceBlocks(fields = [], meanings = []) {
 // Build stable page-order slots before applying explicit choices. Selecting
 // unknown leaves a hole; moving a known entry can swap with an automatic slot.
 // School/company/degree anchors pin identity. Other values only check conflicts.
-export function autoBindings(fields = [], meanings = [], facts = [], bindings = {}) {
+export function autoBindings(fields = [], meanings = [], facts = [], bindings = {}, blocks = experienceBlocks(fields, meanings)) {
   const result = {};
-  const blocks = experienceBlocks(fields, meanings);
   const local = [...facts, ...derivedFacts(facts)];
   for (const kind of ["education", "experience"]) {
     const unknown = `${kind}.unknown`;
     const entities = kind === "education" ? ["education.master", "education.bachelor"].filter((id) => facts.some((fact) => fact.entityId === id))
       : [...new Set(facts.filter((fact) => entityKind(fact.entityId) === kind && !fact.entityId.endsWith(".unknown")).map((fact) => fact.entityId))];
     const own = blocks.filter((block) => block.kind === kind);
-    const explicitOf = (block) => [bindings[block.key], bindings[block.groupId]].find((entity) => entityKind(entity) === kind) || "";
+    const explicitOf = (block) => hasExperienceGroupingConflict(block) ? ""
+      : [bindings[block.key], bindings[block.groupId]].find((entity) => entityKind(entity) === kind) || "";
     const identityIntent = (intent) => intent === BLOCK_ANCHOR[kind] || kind === "education" && intent === "degree";
     const hitsFor = ([intent, value, field]) => {
       const part = kind === "education" && intent === "end_date" ? "graduation_date" : intent === "study_period" ? "period" : intent;
@@ -366,7 +401,7 @@ export function autoBindings(fields = [], meanings = [], facts = [], bindings = 
       const explicit = explicitOf(block);
       if (OUTSIDE_PROFILE_LEVEL.test(`${block.section} ${block.text}`)) { excluded.add(block.key); continue; }
       const repeatedAnchor = block.intents.filter((intent) => intent === BLOCK_ANCHOR[kind]).length > 1;
-      if (repeatedAnchor) {
+      if (repeatedAnchor || hasExperienceGroupingConflict(block)) {
         ambiguous.add(block.key);
         if (!explicit || explicit.endsWith(".unknown")) unresolvedIdentity = true;
         continue;
@@ -394,7 +429,7 @@ export function autoBindings(fields = [], meanings = [], facts = [], bindings = 
     const used = new Set(pins.values());
     const order = kind === "education" && own.some((block) => CHRONOLOGICAL.test(block.section)) ? [...entities].reverse() : entities;
     const positional = own.filter((block) => !pins.has(block.key) && !excluded.has(block.key) && !ambiguous.has(block.key) && !block.visual
-      && (BLOCK_CONTEXT[kind].test(`${block.section} ${block.group}`) || kind === "education" && own.length === 1 && block.entities.has("education.master"))
+      && (block.workingExperienceHeading || BLOCK_CONTEXT[kind].test(`${block.section} ${block.group}`) || kind === "education" && own.length === 1 && block.entities.has("education.master"))
       && (block.intents.includes(BLOCK_ANCHOR[kind]) || kind === "education" && own.length === 1));
     if (!unresolvedIdentity) {
       // Explicit unknowns participate here, retaining their original slot.
@@ -453,9 +488,17 @@ export function preparePlan(snapshot, facts, memories = [], language = "zh", bin
   const fields = snapshot.fields;
   const splitGroups = splitGroupsFor(fields);
   const base = fields.map((field) => interpretField(field, fields, {}, { splitGroups }));
-  const auto = autoBindings(fields, base, facts, bindings);
+  const blocks = experienceBlocks(fields, base);
+  const groupingConflicts = new Set(blocks.filter(hasExperienceGroupingConflict).map((block) => block.key));
+  const auto = autoBindings(fields, base, facts, bindings, blocks);
   const local = [...facts, ...derivedFacts(facts)];
-  return fields.map((field) => {
+  return fields.map((field, index) => {
+    const unbound = base[index];
+    if (groupingConflicts.has(unbound.bindingKey)) {
+      return { ...field, ...unbound, experienceGroupingConflict: true, supported: false,
+        answer: "", source: "", factIds: [], selected: false, status: field.value ? "filled" : "unsupported",
+        reason: "网页的多段工作经历没有分开识别，请定位后在网页手动填写" };
+    }
     const meaning = interpretField(field, fields, bindings, { splitGroups, auto });
     const unresolved = meaning.entityId.endsWith(".unknown") && !meaning.visualGroupUnresolved;
     const item = { ...field, ...meaning, answer: "", source: "", factIds: [], selected: false, status: !field.supported ? "unsupported" : field.value ? "filled" : "missing", reason: meaning.visualGroupUnresolved ? "截图仅确认了同组部分题目的学历，请核对此题或指定对应经历" : field.reason || (unresolved && field.supported ? "还没确定对应哪段经历，请在上方「经历对应」选择" : "资料中没有明确答案") };

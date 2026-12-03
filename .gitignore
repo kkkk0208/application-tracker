@@ -15,3 +15,8 @@ work/
 outputs/
 delivery/
 **/real-pages/*.html
+
+# Local conversation records
+.claude/
+sessions/
+session.json

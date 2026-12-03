@@ -30,7 +30,7 @@ let saves = Promise.resolve();
 let draftConfirmation = null;
 let requestToken = 0;
 const owner = crypto.randomUUID();
-const SESSION_VERSION = 7;
+const SESSION_VERSION = 8;
 let renderedResultKey = "";
 let pageAccessRecovery = null;
 function clearPageAccessRecovery() {
@@ -99,7 +99,7 @@ function setBusy(value, phase = "review") {
   for (const id of ["prepare", "useCurrent", "language", "learn", "refresh", "saveLearned", "saveResults", "selectAll", "clearSelection", "showAll", "allowPageAccess"]) $(id).disabled = value;
   document.querySelectorAll("[data-answer], [data-selected], [data-binding], [data-locate], [data-result-locate], [data-group-toggle], [data-learn-check], [data-learn-answer], [data-learn-scope], [data-frame-origin], [data-use-suggestion]").forEach((input) => { input.disabled = value || input.dataset.unavailable === "true"; });
   document.querySelectorAll("[data-draft], [data-draft-send], [data-draft-cancel]").forEach((input) => { input.disabled = value || session?.stale || input.dataset.draftUnavailable === "true"; });
-  document.querySelectorAll("#recordCompany, #recordRole, #recordRecent, #saveRecord, #saveRecordAnyway").forEach((input) => { input.disabled = value || session?.stale; });
+  document.querySelectorAll("#recordCompany, #recordRole, #recordRecent, #recordApplicationType, #saveRecord, #saveRecordAnyway").forEach((input) => { input.disabled = value || session?.stale; });
   $("cancel").hidden = !value || phase === "saving";
   $("cancel").disabled = false;
   refreshSummary();
@@ -197,6 +197,7 @@ function bindingBlocks(plan) {
     const block = blocks.get(item.bindingKey);
     block.auto ||= item.bindingAuto === true;
     block.explicit ||= Boolean(session?.bindings?.[item.bindingKey]);
+    block.groupingConflict ||= item.experienceGroupingConflict === true;
   }
   return [...blocks.values()];
 }
@@ -218,14 +219,16 @@ function renderBindings() {
   const counters = { education: 0, experience: 0 };
   const rows = blocks.map((block) => {
     const title = `${block.kind === "education" ? "教育" : "实习"} ${++counters[block.kind]}`;
+    const heading = `<span class="binding-title">${title}${block.section ? `<small>${escape(block.section)}</small>` : ""}</span>`;
+    if (block.groupingConflict) return `<div class="binding-row">${heading}<span class="binding-note">这组经历无法分开，请定位到网页逐项填写。</span></div>`;
     const entities = [...new Set(facts.filter((fact) => entityKind(fact.entityId) === block.kind && !fact.entityId.endsWith(".unknown")).map((fact) => fact.entityId))];
     const unknown = block.entityId.endsWith(".unknown");
     const options = [`<option value="${block.kind}.unknown" ${unknown ? "selected" : ""}>待指定，先不填</option>`, ...entities.map((entity) => `<option value="${escape(entity)}" ${block.entityId === entity ? "selected" : ""}>${escape(blockChoiceName(entity))}</option>`)].join("");
     const note = session.bindingReviewKeys?.includes(block.key) ? "请重新确认" : duplicates.has(block.key) ? "重复对应，请核对" : unknown && !block.explicit ? "请选择" : "";
-    return `<div class="binding-row"><span class="binding-title">${title}${block.section ? `<small>${escape(block.section)}</small>` : ""}</span><select data-binding="${escape(block.key)}" aria-label="${title}对应的资料" ${busy ? "disabled" : ""}>${options}</select>${note ? `<span class="binding-note">${note}</span>` : ""}</div>`;
+    return `<div class="binding-row">${heading}<select data-binding="${escape(block.key)}" aria-label="${title}对应的资料" ${busy ? "disabled" : ""}>${options}</select>${note ? `<span class="binding-note">${note}</span>` : ""}</div>`;
   });
-  const hint = blocks.some((block) => block.auto && !block.explicit) ? "按页面顺序对应，可改" : "可改";
-  return `<section class="bindings" aria-label="经历对应"><h2>经历对应 <span class="hint">${hint}</span></h2>${rows.join("")}</section>`;
+  const hint = blocks.some((block) => block.auto && !block.explicit) ? "按页面顺序对应，可改" : blocks.some((block) => !block.groupingConflict) ? "可改" : "";
+  return `<section class="bindings" aria-label="经历对应"><h2>经历对应${hint ? ` <span class="hint">${hint}</span>` : ""}</h2>${rows.join("")}</section>`;
 }
 function renderItem(item) {
   const unavailable = !!item.value || !item.supported;

@@ -11,7 +11,7 @@ export function buildRecordDraft({ url = "", title = "", jobInfo = {}, today = t
   const info = jobInfo || {};
   const company = text(info.company), role = text(info.role);
   return {
-    company, role, base: text(info.base), portalLink: cleanPortalUrl(text(url)), pageTitle: text(title),
+    company, role, applicationType: "", base: text(info.base), portalLink: cleanPortalUrl(text(url)), pageTitle: text(title),
     source: detectSourceFromUrl(url), appliedDate: today, status: DEFAULT_STATUS,
     nextActionDate: "", jdText: "", notes: "",
     origin: { company: company ? text(info.source?.company) : "", role: role ? text(info.source?.role) : "" }

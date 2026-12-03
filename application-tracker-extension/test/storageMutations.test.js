@@ -51,6 +51,16 @@ test("stale edit conflicts are reported and do not poison the mutation queue", a
   assert.equal(fixture.snapshot()[STORAGE_KEY][0].status, "offer");
 });
 
+test("an unclassified legacy record can be classified without masking concurrent type changes", async () => {
+  const record = createRecord(draft(), now);
+  delete record.applicationType;
+  const fixture = storageFixture({ [STORAGE_KEY]: [record] });
+  const patch = { operation: "record.patch", id: record.id, expected: { applicationType: "" } };
+  await fixture.mutate({ ...patch, changes: { applicationType: "日常实习" } });
+  await assert.rejects(fixture.mutate({ ...patch, changes: { applicationType: "寒假实习" } }), /另一页面/);
+  assert.equal(fixture.snapshot()[STORAGE_KEY][0].applicationType, "日常实习");
+});
+
 test("concurrent legacy migration and memory saves keep all answers and mark only confirmed scopes current", async () => {
   const fixture = storageFixture({ [QUESTION_MEMORY_STORAGE_KEY]: [{ id: "legacy", question: "原问题", answer: "原答案", language: "zh", pageUrl: "https://example.com/apply?jobId=1", updatedAt: now }] });
   await Promise.all([

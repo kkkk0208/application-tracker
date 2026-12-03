@@ -6,6 +6,7 @@ export const EXPORT_COLUMNS = [
   "id",
   "company",
   "role",
+  "applicationType",
   "base",
   "portalLink",
   "pageTitle",
@@ -36,6 +37,7 @@ export function recordsToDisplayRows(records) {
   return records.map((record) => ({
     "公司": record.company ?? "",
     "岗位": record.role ?? "",
+    "投递类型": record.applicationType ?? "",
     "Base 地": record.base ?? "",
     "当前进度": labelFor(STATUSES, record.status),
     "投递日期": record.appliedDate ?? "",
@@ -79,7 +81,7 @@ export function rowsToImportedRecords(rows) {
   }
 
   for (const column of EXPORT_COLUMNS) {
-    if (!Object.prototype.hasOwnProperty.call(rows[0] || {}, column)) {
+    if (column !== "applicationType" && !Object.hasOwn(rows[0] || {}, column)) {
       throw new Error(`Missing required column: ${column}`);
     }
   }
@@ -87,7 +89,7 @@ export function rowsToImportedRecords(rows) {
   return validateRecords(rows.map((row) => normalizeImportedRecord(row)));
 }
 
-const displayFields = {
+const requiredDisplayFields = {
   company: "公司", role: "岗位", base: "Base 地", status: "当前进度",
   appliedDate: "投递日期", nextActionDate: "下次跟进", source: "投递来源",
   portalLink: "Portal 链接", pageTitle: "网页标题", jdText: "JD 原文或要点", notes: "备注"
@@ -107,9 +109,12 @@ export function workbookToImportedRecords(workbook, readRows, now = new Date().t
   const rows = readRows(workbook.Sheets[visibleName]);
   if (!rows.length) throw new Error("可见投递记录表为空，请核对后再导入");
   if (!Object.hasOwn(rows[0], "公司")) return rowsToImportedRecords(rows);
-  for (const label of Object.values(displayFields)) {
+  for (const label of Object.values(requiredDisplayFields)) {
     if (!Object.hasOwn(rows[0], label)) throw new Error(`可见投递记录表缺少列：${label}`);
   }
+  const displayFields = Object.hasOwn(rows[0], "投递类型")
+    ? { ...requiredDisplayFields, applicationType: "投递类型" }
+    : requiredDisplayFields;
   const rawRows = rawName ? readRows(workbook.Sheets[rawName]) : [];
   const metadata = rawRows.length ? rowsToImportedRecords(rawRows) : [];
   const byId = new Map(metadata.map((record) => [record.id, record]));

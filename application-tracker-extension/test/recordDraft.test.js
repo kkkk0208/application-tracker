@@ -14,7 +14,7 @@ function completeDraft(overrides = {}) {
 
 test("structured job information makes a current-page draft with per-field origins and empty optional fields", () => {
   assert.deepEqual(completeDraft(), {
-    company: "示例公司", role: "分析师", base: "香港", portalLink: "https://careers.example/jobs/1?application=xyz",
+    company: "示例公司", role: "分析师", applicationType: "", base: "香港", portalLink: "https://careers.example/jobs/1?application=xyz",
     pageTitle: "分析师申请", source: "company_portal", appliedDate: "2026-10-13", status: "applied",
     nextActionDate: "", jdText: "", notes: "", origin: { company: "结构化数据", role: "结构化数据" }
   });

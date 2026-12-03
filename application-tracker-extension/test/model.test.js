@@ -81,6 +81,15 @@ test("validateRecordForSave requires only MVP required-to-save fields", () => {
   });
 });
 
+test("application type is optional, retained by other updates and restricted to the supported choices", () => {
+  const original = createRecord({ applicationType: "秋招" });
+  assert.equal(original.applicationType, "秋招");
+  assert.equal(updateRecord(original, { status: "oa" }).applicationType, "秋招");
+  assert.equal(updateRecord(original, { applicationType: "" }).applicationType, "");
+  assert.equal(createRecord({}).applicationType, "");
+  assert.throws(() => createRecord({ applicationType: "其他" }), /投递类型/);
+});
+
 test("normalizeImportedRecord rejects invalid enum values", () => {
   assert.throws(() => normalizeImportedRecord({
     id: "id-1",

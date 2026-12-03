@@ -16,9 +16,19 @@ function harness(t, { collect = async () => signals, records = [] } = {}) {
   let busy = false, persisted = 0, targetUrl = "https://careers.example/jobs/1?token=temporary", targetDocument = "doc0", persistFailure = false;
   const listeners = new Map();
   const container = {
-    hidden: true, innerHTML: "", origin: { textContent: "" },
+    hidden: true, markup: "", origin: { textContent: "" },
+    fields: { innerHTML: "" }, actions: { innerHTML: "" }, typeSelect: { value: "" },
+    get innerHTML() { return this.markup + this.fields.innerHTML + this.actions.innerHTML; },
+    set innerHTML(markup) {
+      this.markup = markup;
+      this.fields.innerHTML = this.actions.innerHTML = this.typeSelect.value = "";
+    },
     addEventListener(name, handler) { listeners.set(name, handler); },
-    querySelector(selector) { return selector === "[data-record-origin]" ? this.origin : null; },
+    querySelector(selector) {
+      if (selector === "[data-record-origin]") return this.origin;
+      if (!this.markup.includes('id="recordApplicationType"')) return null;
+      return { "#recordApplicationType": this.typeSelect, "[data-record-fields]": this.fields, "[data-record-actions]": this.actions }[selector] || null;
+    },
     querySelectorAll() { return []; },
     input(id, value) { listeners.get("input")({ target: { id, value } }); },
     change(id, value) { listeners.get("change")({ target: { id, value } }); },

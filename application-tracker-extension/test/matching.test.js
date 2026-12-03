@@ -63,6 +63,85 @@ test("internship synonyms, split periods and date ranges fill from the existing 
   assert.equal(parsePeriod("暑假"), null);
 });
 
+test("Working Experience dates use their own employer block with distinct or numbered shared groups", () => {
+  const en = pageFacts({ internships: [
+    { company: "Example Sports Tech", period: "2025-06-02 – 2025-08-29" },
+    { company: "Example Consulting", period: "2024-07-08 – 2024-09-20" }
+  ] }, "en");
+  for (const groups of [
+    [["job1", "Working Experience"], ["job2", "Working Experience"]],
+    [["page", "Working Experience 1"], ["page", "Working Experience 2"]],
+    [["job1", "Work Experience"], ["job2", "Work Experience"]]
+  ]) {
+    const fields = groups.flatMap(([groupId, section], index) => [
+      field("Company Name", { groupId, section, n: index }),
+      ...["From", "To"].map((label) => field(`${label} (DD/MM/YYYY)`, {
+        groupId, section, n: index, kind: "date", dateFormat: "DD/MM/YYYY"
+      }))
+    ]);
+    const items = plan(fields, en, [], "en");
+    assert.deepEqual(answers(items), [
+      "Example Sports Tech", "02/06/2025", "29/08/2025", "Example Consulting", "08/07/2024", "20/09/2024"
+    ], JSON.stringify(groups));
+    assert.notEqual(items[0].bindingKey, items[3].bindingKey);
+    assert.ok(items.every((item) => item.selected && !item.experienceGroupingConflict));
+  }
+});
+
+test("merged Working Experience employers cannot share answers or an explicit binding even without date anchors", () => {
+  const en = pageFacts(profile, "en");
+  const fields = [
+    ...block("same", "Working Experience", ["Company Name", "Job Title", "Reason(s) for leaving", "Employer", "Job Description"]),
+    field("Email Address", { groupId: "same", section: "Personal Details" })
+  ];
+  fields[0].value = "Example Sports Tech";
+  const memories = [{
+    id: "leaving", question: "Reason(s) for leaving", answer: "Personal reasons", language: "en", entityId: "self", scope: "global", confirmed: true
+  }];
+  assert.equal(plan([field(memories[0].question)], en, memories, "en")[0].answer, "Personal reasons");
+  for (const bindings of [{}, { "same#experience": "experience.internship.0" }, { same: "experience.internship.0" }]) {
+    const items = plan(fields, en, memories, "en", bindings);
+    const [first] = items;
+    const conflicted = items.slice(0, -1);
+    assert.equal(first.value, "Example Sports Tech");
+    assert.equal(first.status, "filled");
+    assert.deepEqual(answers(conflicted), ["", "", "", "", ""]);
+    assert.ok(conflicted.every((item) => item.experienceGroupingConflict === true && !item.supported && !item.selected));
+    assert.ok(conflicted.every((item) => !item.bindingExplicit && !item.bindingAuto));
+    assert.equal(items.at(-1).answer, "a@example.com");
+  }
+});
+
+test("Working Experience rejects repeated full dates but accepts parts of a single date", () => {
+  const en = pageFacts({ internships: [{ company: "Example Sports Tech", period: "2025-06-02 – 2025-08-29" }] }, "en");
+  const context = { groupId: "same", section: "Working Experience", labelSource: "label" };
+  const company = field("Company Name", context);
+  const bindings = { "same#experience": "experience.internship.0" };
+  for (const label of ["From", "To"]) {
+    const dates = [1, 2].map((n) => field(`${label} (DD/MM/YYYY)`, { ...context, n, kind: "date", dateFormat: "DD/MM/YYYY" }));
+    const items = plan([company, ...dates], en, [], "en", bindings);
+    assert.deepEqual(answers(items), ["", "", ""], label);
+    assert.ok(items.every((item) => item.experienceGroupingConflict === true && !item.supported && !item.selected), label);
+  }
+
+  const parts = ["year", "month", "day"].map((datePart, n) => field("From", { ...context, n, datePart }));
+  const items = plan([company, ...parts], en, [], "en", bindings);
+  assert.deepEqual(answers(items), ["Example Sports Tech", "2025", "6", "2"]);
+  assert.ok(items.every((item) => item.supported && item.selected && !item.experienceGroupingConflict));
+});
+
+test("Working Experience in a question or descriptive heading does not bind an applicant's answer to an internship", () => {
+  const en = pageFacts(profile, "en");
+  const fields = [
+    field("Years of Working Experience", { group: "Years of Working Experience", section: "Application Questions" }),
+    field("Working Experience", { group: "Working Experience", section: "Application Questions" }),
+    field("Email Address", { section: "Years of Working Experience" })
+  ];
+  const items = plan(fields, en, [], "en", { page: "experience.internship.0" });
+  assert.ok(items.every((item) => item.entityId === "self" && !item.experienceGroupingConflict));
+  assert.equal(items[2].answer, "a@example.com");
+});
+
 test("choosing an experience on a page-level group never rebinds the applicant's own fields", () => {
   const fields = [field("Email Address"), field("Company", { section: "Work Experience 1" }), field("Job Title", { section: "Work Experience 1" })];
   const bound = plan(fields, pageFacts(profile, "en"), [], "en", { page: "experience.internship.1" });

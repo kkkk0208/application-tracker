@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "Application Tracker",
   "description": "Local job application tracker with form autofill helpers.",
-  "version": "0.4.0",
+  "version": "0.4.1",
+  "version_name": "0.5.0-dev",
   "minimum_chrome_version": "120",
   "permissions": [
     "storage",

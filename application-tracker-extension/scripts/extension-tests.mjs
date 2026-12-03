@@ -148,20 +148,24 @@ try {
   assert.equal(await popup.locator('[name="portalLink"]').inputValue(), origin + "/apply");
   assert.equal(await popup.locator('[name="company"]').inputValue(), "示例公司");
   assert.equal(await popup.locator('[data-job-source="company"]').textContent(), "网页标题");
+  assert.deepEqual(await popup.locator('[name="applicationType"] option').evaluateAll((options) => options.map((option) => option.value)), ["", "秋招", "暑期实习", "日常实习", "寒假实习"]);
   await popup.locator('[name="company"]').fill("草稿测试公司");
   assert.equal(await popup.locator('[data-job-source="company"]').isVisible(), false);
   await popup.locator('[name="role"]').fill("草稿测试岗位");
+  await popup.locator('[name="applicationType"]').selectOption("秋招");
   await popup.locator('[name="notes"]').fill("最后一次输入后立即关闭");
   await popup.close();
   popup = await openPopupDocument();
   assert.equal(await popup.locator('[name="company"]').inputValue(), "草稿测试公司");
   assert.equal(await popup.locator('[name="role"]').inputValue(), "草稿测试岗位");
+  assert.equal(await popup.locator('[name="applicationType"]').inputValue(), "秋招");
   assert.equal(await popup.locator('[name="notes"]').inputValue(), "最后一次输入后立即关闭");
   assert.match(await popup.locator("#saveMessage").textContent(), /恢复/);
   await popup.close();
   await target.goto(origin + "/apply?jobId=another-role");
   popup = await openPopupDocument();
   assert.equal(await popup.locator('[name="company"]').inputValue(), "示例公司");
+  assert.equal(await popup.locator('[name="applicationType"]').inputValue(), "");
   assert.equal(await popup.locator('[name="notes"]').inputValue(), "");
   await popup.close();
   await target.goto(origin + "/apply");
@@ -173,8 +177,9 @@ try {
   popup = await openPopupDocument();
   assert.equal(await popup.locator('[name="company"]').inputValue(), "示例公司");
   assert.equal(await popup.locator('[name="portalLink"]').inputValue(), origin + "/apply");
+  assert.equal(await popup.locator('[name="applicationType"]').inputValue(), "");
   await popup.close();
-  console.log("PASS real popup document restores after destruction, isolates job IDs and honors explicit clearing");
+  console.log("PASS real popup restores draft fields and type, isolates job IDs and honors explicit clearing");
   await target.evaluate(() => { document.title = "填写简历"; });
   popup = await openPopupDocument();
   await popup.locator("#recentJobBox").waitFor({ state: "visible" });
@@ -186,9 +191,13 @@ try {
   const recent = await worker.evaluate(async () => (await chrome.storage.session.get("applicationTracker.recentJobs"))["applicationTracker.recentJobs"]);
   assert.equal(recent.length, 2);
   assert.deepEqual(recent.map((job) => new URL(job.url).search).sort(), ["", "?jobId=another-role"]);
+  await popup.locator('[name="applicationType"]').selectOption("秋招");
+  await popup.getByRole("button", { name: "保存记录" }).click();
+  await popup.waitForFunction(() => document.querySelector("#saveMessage").textContent === "已保存");
+  await recordsPage.getByRole("cell", { name: "秋招", exact: true }).waitFor();
   await popup.close();
   await target.reload();
-  console.log("PASS real popup offers recent jobs on application pages and preserves the current application link");
+  console.log("PASS real popup saves the selected type and preserves the current link when using a recent job");
 
   // Exercise the native download/file-input and MV3 message/storage path, which
   // the DOM tests' Chrome API adapter cannot verify.
@@ -210,7 +219,8 @@ try {
   const downloadedBackup = JSON.parse(backupText);
   assert.match(download.suggestedFilename(), /^application-tracker-backup-\d{4}-\d{2}-\d{2}\.json$/);
   assert.equal(downloadedBackup.schemaVersion, 3);
-  assert.equal(downloadedBackup.data.records.length, 16);
+  assert.equal(downloadedBackup.data.records.length, 17);
+  assert.equal(downloadedBackup.data.records.find((record) => record.portalLink === origin + "/apply")?.applicationType, "秋招");
   assert.equal(downloadedBackup.data.memories.length, 1);
   assert.equal(downloadedBackup.data.profile.email, originalProfile.email);
   assert.ok(!backupText.includes(apiKeyFixture) && !backupText.includes('"apiKey"'));
@@ -224,12 +234,12 @@ try {
     await saveMemory({ ...memory, answer: "导入前更新的答案" });
   });
   const beforeImport = await readBackupState();
-  assert.equal(beforeImport.data.records.length, 17);
+  assert.equal(beforeImport.data.records.length, 18);
   await memoryPage.locator("#importBackup").setInputFiles(backupPath);
   await memoryPage.waitForFunction(() => !document.getElementById("backupPreview").hidden && !document.getElementById("confirmRestore").disabled);
   await memoryPage.locator("#restoreMode").selectOption("replace");
   await memoryPage.waitForFunction(() => !document.getElementById("confirmRestore").disabled && document.getElementById("restoreDescription").textContent.includes("替换全部"));
-  assert.match(await memoryPage.locator("#backupSummary").textContent(), /备份包含 16 条投递/);
+  assert.match(await memoryPage.locator("#backupSummary").textContent(), /备份包含 17 条投递/);
   assert.deepEqual((await readBackupState()).data, beforeImport.data, "A real backup preview must not write data");
   await memoryPage.locator("#confirmRestore").click();
   await memoryPage.waitForFunction(() => document.getElementById("backupPreview").hidden && document.getElementById("message").textContent.includes("恢复完成"));
@@ -238,7 +248,7 @@ try {
   await memoryPage.locator("#restoreRecovery").waitFor({ state: "visible" });
   await memoryPage.locator("#restoreRecovery").click();
   await memoryPage.waitForFunction(() => !document.getElementById("backupPreview").hidden && !document.getElementById("confirmRestore").disabled);
-  assert.match(await memoryPage.locator("#backupSummary").textContent(), /备份包含 17 条投递/);
+  assert.match(await memoryPage.locator("#backupSummary").textContent(), /备份包含 18 条投递/);
   await memoryPage.locator("#confirmRestore").click();
   await memoryPage.waitForFunction(() => document.getElementById("backupPreview").hidden && document.getElementById("message").textContent.includes("恢复完成"));
   assert.deepEqual((await readBackupState()).data, beforeImport.data);

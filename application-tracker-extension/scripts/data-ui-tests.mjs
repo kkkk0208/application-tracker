@@ -28,6 +28,7 @@ const browser = await playwright.chromium.launch({ executablePath: process.env.B
 const errors = [];
 try {
   const record = { ...createRecord({ company: "示例公司", role: "分析师", portalLink: "https://example.com/apply?id=1", source: "company_portal", appliedDate: "2026-09-20", status: "applied", notes: "原备注" }), id: "original-record" };
+  delete record.applicationType; // Existing records have no type field.
   const memory = { id: "original-memory", question: "其他技能", answer: "SQL", language: "zh", entityId: "self", scope: "https://example.com/apply?jobId=1", scopeVersion: 2, confirmed: true, updatedAt: "2026-09-20T12:00:00Z", history: [] };
   let data = { [STORAGE_KEY]: [record], [PROFILE_STORAGE_KEY]: { fullNameZh: "示例用户" }, [MEMORY_KEY]: [memory], [AI_SETTINGS_STORAGE_KEY]: { enabled: true, apiKey: "TEST_CREDENTIAL_DO_NOT_EXPORT" } };
   const pages = [];
@@ -59,12 +60,17 @@ try {
   const table = await pageFor("/src/records/records.html");
   const board = await pageFor("/src/board/board.html");
   await table.locator("button[data-action='edit']").click();
+  const typeSelect = table.locator("select[name='applicationType']");
+  assert.equal(await typeSelect.inputValue(), "");
+  await typeSelect.selectOption("暑期实习");
   await table.locator("textarea[name='notes']").fill("在表格里修改的新备注");
   await table.locator("#saveEditButton").click();
   await table.waitForFunction(() => !document.getElementById("recordDialog").open);
   await board.locator("select[data-action='status']").selectOption("oa");
   await table.waitForFunction(() => document.querySelector("select[data-action='status']")?.value === "oa");
   assert.equal(data[STORAGE_KEY][0].notes, "在表格里修改的新备注");
+  assert.equal(data[STORAGE_KEY][0].applicationType, "暑期实习");
+  assert.equal(await table.getByRole("cell", { name: "暑期实习", exact: true }).count(), 1);
   console.log("PASS data UI synchronizes board and table while status updates preserve new notes");
   await table.locator("button[data-action='edit']").click();
   await table.locator("textarea[name='notes']").fill("旧窗口的编辑");
@@ -88,6 +94,7 @@ try {
   await memoryPage.locator("#exportBackup").click();
   const exported = JSON.parse(await readFile(await (await downloadPromise).path(), "utf8"));
   assert.equal(exported.data.records.length, 1);
+  assert.equal(exported.data.records[0].applicationType, "暑期实习");
   assert.equal(JSON.stringify(exported).includes("TEST_CREDENTIAL_DO_NOT_EXPORT"), false);
   console.log("PASS backup UI exports complete data without API credentials");
   const incoming = createBackup({ records: [{ ...record, id: "imported-record", company: "备份公司" }], profile: { fullNameZh: "备份用户" }, memories: [{ ...memory, id: "imported-memory", answer: "Python" }], legacyMemories: [], legacyMemoryBackup: [] });
@@ -132,9 +139,12 @@ try {
       const workbook = XLSX.read(new Uint8Array(bytes), { type: "array", cellStyles: true });
       const worksheet = workbook.Sheets["投递记录"];
       const rows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
-      if (!worksheet["!cols"]?.[14]?.hidden) throw new Error("Stable record ID column was not hidden on export");
+      const recordIdColumn = Object.keys(rows[0]).indexOf("记录 ID");
+      if (!worksheet["!cols"]?.[recordIdColumn]?.hidden) throw new Error("Stable record ID column was not hidden on export");
       if (rows[0]["记录 ID"] !== "original-record") throw new Error("Missing exported stable ID");
+      if (rows[0]["投递类型"] !== "暑期实习") throw new Error("Missing exported application type");
       rows[0]["公司"] = "Excel 修改后的示例公司";
+      rows[0]["投递类型"] = "日常实习";
       rows[0]["备注"] = "可见表修改后的备注";
       rows[0]["当前进度"] = "Offer";
       rows[0]["投递日期"] = appliedDate;
@@ -146,6 +156,7 @@ try {
   await table.locator("#importInput").setInputFiles({ name: "edited.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(await editedWorkbook()) });
   await table.waitForFunction(() => document.getElementById("message").textContent.includes("完整恢复点已保存"));
   assert.equal(data[STORAGE_KEY][0].company, "Excel 修改后的示例公司");
+  assert.equal(data[STORAGE_KEY][0].applicationType, "日常实习");
   assert.equal(data[STORAGE_KEY][0].notes, "可见表修改后的备注");
   assert.equal(data[STORAGE_KEY][0].status, "offer");
   assert.equal(data[STORAGE_KEY][0].id, "original-record");
@@ -170,10 +181,21 @@ try {
   assert.equal(data[MEMORY_KEY].length, 1);
   assert.equal(data[AI_SETTINGS_STORAGE_KEY].apiKey, "TEST_CREDENTIAL_DO_NOT_EXPORT");
   console.log("PASS backup UI can fully recover the state before Excel replacement");
+
+  await table.locator("#newRecordButton").click();
+  assert.equal(await typeSelect.inputValue(), "");
+  await typeSelect.selectOption("寒假实习");
+  await table.locator("input[name='company']").fill("新增公司");
+  await table.locator("input[name='role']").fill("新增岗位");
+  await table.locator("input[name='portalLink']").fill("https://example.com/new");
+  await table.locator("#saveEditButton").click();
+  await table.getByRole("cell", { name: "寒假实习", exact: true }).waitFor();
+  assert.equal(data[STORAGE_KEY].find((entry) => entry.company === "新增公司")?.applicationType, "寒假实习");
+  console.log("PASS new record dialog saves the selected application type");
   await memoryPage.setViewportSize({ width: 420, height: 1000 });
   assert.equal(await memoryPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
   const artifacts = path.join(root, "test-artifacts"); await mkdir(artifacts, { recursive: true });
   await memoryPage.screenshot({ path: path.join(artifacts, "memory-backup-preview.png"), fullPage: true });
   assert.deepEqual(errors, []);
-  console.log("Data UI integration cases passed: 12 (Chrome API adapter, synthetic fixtures)");
+  console.log("Data UI integration cases passed: 13 (Chrome API adapter, synthetic fixtures)");
 } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }

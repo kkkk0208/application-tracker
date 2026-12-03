@@ -1,4 +1,4 @@
-import { STATUSES } from "../constants.js";
+import { APPLICATION_TYPES, STATUSES } from "../constants.js";
 import { buildRecordDraft, recentJobChoices, recordStatus } from "../assistant/recordDraft.js";
 import { checkTarget } from "../assistant/session.js";
 import { cleanPortalUrl } from "../model.js";
@@ -115,13 +115,24 @@ export function createRecordCard({ container, getSession, persist, isBusy, setBu
     const draft = session.recordDraft;
     const duplicate = recordStatus(draft, records).duplicate;
     shownDuplicateConfirmation = duplicate ? duplicateConfirmation(draft, duplicate) : null;
-    const disabled = saving || isBusy() ? "disabled" : "";
+    const locked = saving || isBusy();
+    const disabled = locked ? "disabled" : "";
+    // Leave the native type selector in place while refreshing page details and duplicate checks.
+    if (!container.querySelector("#recordApplicationType")) {
+      const typeOptions = APPLICATION_TYPES.map((type) => `<option value="${escape(type)}">${escape(type)}</option>`).join("");
+      container.innerHTML = `<h2>提交后记一笔</h2><div data-record-fields></div><label>投递类型<select id="recordApplicationType"><option value="">请选择（可选）</option>${typeOptions}</select></label><div data-record-actions></div>`;
+    }
+    const typeSelect = container.querySelector("#recordApplicationType");
+    const applicationType = draft.applicationType || "";
+    if (typeSelect.value !== applicationType) typeSelect.value = applicationType;
+    typeSelect.disabled = locked;
     const recent = !text(draft.role) && session.recentJobs?.length
       ? `<label>用最近看过的岗位<select id="recordRecent" ${disabled}><option value="">请选择最近识别的岗位</option>${session.recentJobs.map((job, index) => `<option value="${index}">${escape([job.company, job.role, job.base].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>` : "";
     const action = duplicate
       ? `<p>已记录过：${escape(duplicate.record.company)} · ${escape(duplicate.record.role)}（${escape(statusName(duplicate.record.status))}） <a href="../records/records.html" target="_blank">查看</a></p><button id="saveRecordAnyway" type="button" ${disabled}>仍然记录</button>`
       : `<button id="saveRecord" type="button" ${disabled}>记录投递</button>`;
-    container.innerHTML = `<h2>提交后记一笔</h2><label>公司<input id="recordCompany" value="${escape(draft.company)}" ${disabled}></label><label>岗位<input id="recordRole" value="${escape(draft.role)}" ${disabled}></label><p class="hint" data-record-origin>${escape([draft.origin?.company, draft.origin?.role].filter(Boolean).join(" · "))}</p>${recent}${action}<p data-record-error role="status" ${session.recordError ? "" : "hidden"}>${escape(session.recordError || "")}</p>`;
+    container.querySelector("[data-record-fields]").innerHTML = `<label>公司<input id="recordCompany" value="${escape(draft.company)}" ${disabled}></label><label>岗位<input id="recordRole" value="${escape(draft.role)}" ${disabled}></label><p class="hint" data-record-origin>${escape([draft.origin?.company, draft.origin?.role].filter(Boolean).join(" · "))}</p>${recent}`;
+    container.querySelector("[data-record-actions]").innerHTML = `${action}<p data-record-error role="status" ${session.recordError ? "" : "hidden"}>${escape(session.recordError || "")}</p>`;
   }
 
   container.addEventListener("input", (event) => {
@@ -140,6 +151,11 @@ export function createRecordCard({ container, getSession, persist, isBusy, setBu
   container.addEventListener("change", (event) => {
     const session = getSession();
     if (!session?.recordDraft || session.recordSaved || saving || isBusy()) return;
+    if (event.target.id === "recordApplicationType") {
+      session.recordDraft.applicationType = event.target.value;
+      void persistSafely();
+      return;
+    }
     if (event.target.id === "recordRecent" && event.target.value !== "") {
       const job = session.recentJobs?.[Number(event.target.value)];
       if (!job) return;

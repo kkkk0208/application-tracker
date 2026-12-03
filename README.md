@@ -1,8 +1,16 @@
 # Application Tracker
 
-Chrome 求职投递记录与网申填写助手。当前为 2026-10-31 布局、字段/经历/记忆匹配和薪资口径修正源码；manifest/package 仍为 0.4.0。
+用 Chrome 扩展记录求职投递，在网申页面预览、核对并填写申请表。开发源码位于 `application-tracker-extension/`。Chrome 扩展版本为 `0.4.1`，开发版本标识为 `0.5.0-dev`。
 
-## 本次更新
+## 2026 年 12 月项目状态
+
+- 投递记录可以选填秋招、暑期实习、日常实习或寒假实习。弹窗、记录表和填写后的侧栏记录卡共用这个字段，Excel 和完整 JSON 备份支持往返。旧记录可以继续留空。
+- 助手能识别 BDO 页面使用的 `Working Experience` 工作经历标题。每段能够区分时，起止日期对应到各自的经历。同一区块疑似混入两段时，侧栏提示定位到网页逐项填写，并保留网页已有内容。
+- 面试复盘目前处于规划阶段。范围、数据约定和分阶段安排见[项目记忆](docs/PROJECT_MEMORY.md#面试复盘板块规划中)。
+
+12 月 4 日本地验证通过 452 项单元、151 项浏览器、55 项侧栏界面和 15 项真实扩展测试。数据与备份、截图识别及历史表单的结果见[本轮验证记录](docs/PROJECT_MEMORY.md#2026-12-04-本地验证)。
+
+## 2026-10-31 的布局与匹配更新
 
 - 侧栏整理为状态行、经历对应、看一眼、没资料和直接填；异常提示在选择框下方，320/420 像素宽度已验证。
 - 明确字段别名、稳定经历槽位、未知/冲突身份保护、手改答案保留，以及刷新后重新确认经历。
@@ -11,16 +19,16 @@ Chrome 求职投递记录与网申填写助手。当前为 2026-10-31 布局、�
 - GitHub 独立审查后继续修正：刷新身份变化暂停同类位置猜测；补邻接文本/表格/帮助中的薪资单位；拒绝丢失来源单位的裸数字；允许唯一原字面议选项，起薪不作最低金额。
 - 保留统一预览后确认、只填空项、可信人工修改与撤销、条款和最终提交由用户操作。
 
-## 本机验证
+## 2026-10-31 本机验证
 
 Windows Chrome 156.0.8078.74、隔离配置、虚构资料或清理页面：446 单元、151 浏览器、54 侧栏 UI、15 真实 MV3、11 HTTP MV3、7 截图检查通过；数据/备份 UI 通过（11 个命名 PASS，脚本汇总 12）；3 份清理页面的题目/分区/重复块/控件指标均 100%。
 首轮候选曾有一次姓名撤销核验失败，复跑和最终整套均通过，原因未确认；未放宽断言或生产等待。真实招聘账号、真实 AI 服务尚未现场验收。
 
-详见 [实施记录](application-tracker-extension/docs/2026-10-31-matching-and-panel.md)、[更新记录](application-tracker-extension/CHANGELOG.md)、[使用说明](application-tracker-extension/README.md)。历史设计和历史测试只代表当时状态，最新源码及 SOURCE_MANIFEST.json 对应本次公开快照。
+详见 [实施记录](application-tracker-extension/docs/2026-10-31-matching-and-panel.md)、[更新记录](application-tracker-extension/CHANGELOG.md)、[使用说明](application-tracker-extension/README.md)。这些验证记录对应当时的源码。
 
-## Claude 审查
+## 2026-10-31 审查快照
 
-从 [review/00_START_HERE.txt](review/00_START_HERE.txt) 和 [审查提示词](review/PROMPT_FOR_CLAUDE.txt) 开始。所有分块 TXT 从本次公开源码重新生成，保留路径、原始行号及原字节 SHA256；vendor 运行库保留原文件，不重复放入 TXT。
+`review/` 的分块 TXT 和 `SOURCE_MANIFEST.json` 记录提交 `3f69b4d` 当时的内容、行号和文件哈希。查阅历史审查时从[索引](review/00_START_HERE.txt)和[审查提示词](review/PROMPT_FOR_CLAUDE.txt)开始。开发和测试使用仓库中的源码。
 
 ## 安装与开发
 
@@ -29,4 +37,4 @@ Chrome 加载已解压扩展时选择 application-tracker-extension。更新后�
 
 ## 上传范围
 
-公开源码、运行库、虚构测试和审查材料；排除个人资料、凭据、浏览器数据、work、交付目录、备份、日志、截图、依赖、旧 dist 和真实招聘 HTML。SOURCE_MANIFEST.json 记录公开文件原字节 SHA256（不自包含该清单），.gitattributes 保留 Windows 混合换行原字节。
+仓库收录源码、运行库、虚构测试和项目文档。个人资料、凭据、浏览器数据、协作记录、备份、日志、截图、依赖、交付目录和真实招聘 HTML 仅在本地处理。

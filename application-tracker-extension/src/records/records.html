@@ -50,6 +50,7 @@
                 <th><input id="selectAllCheckbox" type="checkbox" aria-label="全选当前列表" /></th>
                 <th>公司</th>
                 <th>岗位</th>
+                <th>投递类型</th>
                 <th>Base</th>
                 <th>状态</th>
                 <th><button class="sort-button" data-sort="appliedDate">投递日期</button></th>
@@ -81,6 +82,7 @@
           <input name="id" type="hidden" />
           <label>公司 <input name="company" required /></label>
           <label>岗位 <input name="role" required /></label>
+          <label>投递类型 <select name="applicationType"><option value="">请选择（可选）</option></select></label>
           <label>Base 地 <input name="base" /></label>
           <label>投递链接 / 来源说明 <input name="portalLink" type="text" placeholder="https://… 或微信内推" required /></label>
           <label>网页标题 <input name="pageTitle" /></label>

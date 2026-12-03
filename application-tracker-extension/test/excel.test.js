@@ -56,6 +56,7 @@ test("recordsToDisplayRows uses readable Chinese headers and labels", () => {
   assert.deepEqual(Object.keys(rows[0]), [
     "公司",
     "岗位",
+    "投递类型",
     "Base 地",
     "当前进度",
     "投递日期",
@@ -100,6 +101,7 @@ test("rowsToImportedRecords normalizes exported rows", () => {
   assert.equal(record.id, "id-1");
   assert.equal(record.statusHistory.length, 1);
   assert.equal(record.source, "company_portal");
+  assert.equal(record.applicationType, "");
 });
 
 test("buildPreImportBackupFilename creates dated xlsx backup filename", () => {
@@ -144,20 +146,26 @@ function importSheets(sheets, now = "2026-10-14T08:00:00.000Z") {
 }
 
 test("visible Excel edits take precedence and stable IDs retain metadata after sorting", () => {
-  const first = excelRecord("first"), second = excelRecord("second");
+  const first = { ...excelRecord("first"), applicationType: "秋招" }, second = excelRecord("second");
   const sheets = buildWorkbookSheets([first, second]);
+  assert.equal(sheets[0].rows[0]["投递类型"], "秋招");
+  assert.equal(sheets[1].rows[0].applicationType, "秋招");
   sheets[0].rows.reverse();
   sheets[0].rows[1]["备注"] = "Excel 修改后的备注";
   sheets[0].rows[1]["当前进度"] = "Offer";
+  sheets[0].rows[1]["投递类型"] = "暑期实习";
   const [unchanged, changed] = importSheets(sheets);
   assert.deepEqual(unchanged, second);
   assert.equal(changed.id, first.id);
   assert.equal(changed.notes, "Excel 修改后的备注");
   assert.equal(changed.status, "offer");
+  assert.equal(changed.applicationType, "暑期实习");
   assert.equal(changed.createdAt, first.createdAt);
   assert.equal(changed.updatedAt, "2026-10-14T08:00:00.000Z");
   assert.deepEqual(changed.statusHistory[0], first.statusHistory[0]);
   assert.equal(changed.statusHistory[1].status, "offer");
+  sheets[0].rows[1]["投递类型"] = "";
+  assert.equal(importSheets(sheets)[1].applicationType, "");
 });
 
 test("visible-only Excel imports readable labels, history and date cells", () => {
@@ -185,10 +193,13 @@ test("old Excel metadata remains compatible when association is unambiguous", ()
   const first = excelRecord("first");
   const sheets = buildWorkbookSheets([first]);
   delete sheets[0].rows[0]["记录 ID"];
+  delete sheets[0].rows[0]["投递类型"];
+  delete sheets[1].rows[0].applicationType;
   sheets[0].rows[0]["备注"] = "旧版可见表的编辑";
   const [record] = importSheets(sheets);
   assert.equal(record.id, first.id);
   assert.equal(record.notes, "旧版可见表的编辑");
+  assert.equal(record.applicationType, "");
   assert.deepEqual(record.statusHistory, first.statusHistory);
   assert.deepEqual(importSheets([sheets[1]])[0], first);
 });

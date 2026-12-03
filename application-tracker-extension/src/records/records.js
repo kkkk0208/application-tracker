@@ -1,6 +1,6 @@
 import { buildApplicationInfoGroups } from "../applicationInfo.js";
 import { getBulkSelectionState, getSelectedVisibleIds, toggleAllVisibleIds } from "../bulk.js";
-import { DEFAULT_SOURCE, DEFAULT_STATUS, SOURCES, STATUSES, STORAGE_KEY, PROFILE_STORAGE_KEY } from "../constants.js";
+import { APPLICATION_TYPES, DEFAULT_SOURCE, DEFAULT_STATUS, SOURCES, STATUSES, STORAGE_KEY, PROFILE_STORAGE_KEY } from "../constants.js";
 import { classifyNextActionDate, toDateInputValue } from "../dateUtils.js";
 import { findPotentialDuplicate } from "../duplicates.js";
 import { buildPreImportBackupFilename, buildWorkbookSheets, workbookToImportedRecords } from "../excel.js";
@@ -39,6 +39,7 @@ init();
 async function init() {
   fillFilter();
   fillSelect(bulkStatusSelect, STATUSES);
+  editForm.elements.applicationType.append(...APPLICATION_TYPES.map((type) => new Option(type, type)));
   fillSelect(editForm.elements.source, SOURCES);
   fillSelect(editForm.elements.status, STATUSES);
   records = await getRecords();
@@ -174,6 +175,7 @@ function renderRow(record) {
         </${portalUrl ? "a" : "span"}>
       </td>
       <td>${escapeHtml(record.role)}</td>
+      <td>${escapeHtml(record.applicationType || "—")}</td>
       <td>${escapeHtml(record.base)}</td>
       <td>
         <select class="status-select status-${statusTone}" data-action="status" data-id="${record.id}" aria-label="修改 ${escapeAttribute(record.company)} 的状态">
@@ -326,7 +328,7 @@ function selectedVisibleIds() {
 function openEditDialog(record) {
   editBaseline = structuredClone(record);
   dialogTitle.textContent = "编辑记录";
-  setFormValues(record);
+  setFormValues({ applicationType: "", ...record });
   historyList.innerHTML = (record.statusHistory || [])
     .map((item) => `<li>${escapeHtml(labelFor(STATUSES, item.status))}：${escapeHtml(item.date)}</li>`)
     .join("");
@@ -407,6 +409,7 @@ function getFormValues() {
   return {
     company: editForm.elements.company.value,
     role: editForm.elements.role.value,
+    applicationType: editForm.elements.applicationType.value,
     base: editForm.elements.base.value,
     portalLink: editForm.elements.portalLink.value,
     pageTitle: editForm.elements.pageTitle.value,
@@ -487,6 +490,7 @@ function applyDisplayWorksheetLayout(worksheet) {
   worksheet["!cols"] = [
     { wch: 18 },
     { wch: 28 },
+    { wch: 14 },
     { wch: 16 },
     { wch: 22 },
     { wch: 12 },
@@ -509,6 +513,7 @@ function applyRawWorksheetLayout(worksheet) {
     { wch: 38 },
     { wch: 18 },
     { wch: 28 },
+    { wch: 14 },
     { wch: 16 },
     { wch: 46 },
     { wch: 36 },

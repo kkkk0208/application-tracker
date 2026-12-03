@@ -1,4 +1,4 @@
-import { DEFAULT_SOURCE, DEFAULT_STATUS, SOURCES, STATUSES } from "../constants.js";
+import { APPLICATION_TYPES, DEFAULT_SOURCE, DEFAULT_STATUS, SOURCES, STATUSES } from "../constants.js";
 import { buildApplicationInfoGroups } from "../applicationInfo.js";
 import { collectJobSignals } from "../jobInfo/collectSignals.js";
 import { extractJobInfo, sortRecentJobs } from "../jobInfo/extractJobInfo.js";
@@ -34,6 +34,7 @@ let popupGeneration = 0;
 init();
 
 async function init() {
+  form.elements.applicationType.append(...APPLICATION_TYPES.map((type) => new Option(type, type)));
   fillSelect(form.elements.source, SOURCES, DEFAULT_SOURCE);
   fillSelect(form.elements.status, STATUSES, DEFAULT_STATUS);
 
@@ -342,6 +343,7 @@ function getFormValues() {
   return {
     company: form.elements.company.value,
     role: form.elements.role.value,
+    applicationType: form.elements.applicationType.value,
     base: form.elements.base.value,
     portalLink: form.elements.portalLink.value,
     pageTitle: form.elements.pageTitle.value,

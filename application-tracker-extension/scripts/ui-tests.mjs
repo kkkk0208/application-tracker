@@ -819,22 +819,31 @@ try {
   assert.equal(await panel.locator("#recordCard").isVisible(), true);
   assert.equal(await panel.locator("#recordCompany").inputValue(), "示例投递公司");
   assert.match(await panel.locator("#recordCard [data-record-origin]").textContent(), /结构化数据/);
+  const recordType = panel.getByRole("combobox", { name: "投递类型", exact: true });
+  assert.equal(await recordType.inputValue(), "");
+  assert.deepEqual(await recordType.locator("option").allTextContents(), ["请选择（可选）", "秋招", "暑期实习", "日常实习", "寒假实习"]);
   assert.equal(recordCount(), recordBaseline);
   assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await panel.locator("#recordCard").scrollIntoViewIfNeeded();
   await panel.screenshot({ path: path.join(artifacts, "assistant-record-card.png"), fullPage: true });
   console.log("PASS UI prepares structured job information without saving and shows its source in the record card only after filling");
 
+  await recordType.selectOption("暑期实习");
+  await panel.waitForFunction(async (key) => (await chrome.storage.session.get(key))[key]?.recordDraft?.applicationType === "暑期实习", sessionKey);
+  await panel.reload();
+  await recordType.waitFor();
+  assert.equal(await recordType.inputValue(), "暑期实习");
   await panel.locator("#saveRecord").click();
   await panel.waitForFunction(() => document.getElementById("recordCard")?.textContent.includes("已记录 ✓") && !document.getElementById("prepare").disabled);
   assert.equal(recordCount(), recordBaseline + 1);
   const savedRecord = storage.local["applicationTracker.records"].at(-1);
   assert.deepEqual([savedRecord.company, savedRecord.role, savedRecord.portalLink, savedRecord.status, savedRecord.appliedDate], ["示例投递公司", "分析师", target.url(), "applied", toDateInputValue()]);
+  assert.equal(savedRecord.applicationType, "暑期实习");
   await panel.reload();
   await panel.waitForFunction(() => document.getElementById("recordCard")?.textContent.includes("已记录 ✓"));
   assert.equal(await panel.locator("#recordCard #saveRecord, #recordCard #saveRecordAnyway").count(), 0);
   assert.equal(recordCount(), recordBaseline + 1);
-  console.log("PASS UI saves a record only after a click, preserves the correct page and date, and restores its saved state on panel reload");
+  console.log("PASS UI restores the selected application type after a draft reload and saves it with the record only after a click");
 
   await recordFixture();
   await completePanelAction("#prepare");
@@ -896,6 +905,8 @@ try {
   await panel.locator("#recordCompany").fill("手动填写公司");
   await panel.locator("#recordRole").fill("手动填写岗位");
   await panel.locator("#recordRole").fill("");
+  await recordType.selectOption("寒假实习");
+  await recordType.focus();
   releaseJobInfo();
   await panel.waitForFunction(async () => {
     const key = "applicationTracker.assistant.session.1";
@@ -903,6 +914,8 @@ try {
   });
   assert.equal(await panel.locator("#recordCompany").inputValue(), "手动填写公司");
   assert.equal(await panel.locator("#recordRole").inputValue(), "");
+  assert.equal(await recordType.inputValue(), "寒假实习");
+  assert.equal(await recordType.evaluate((element) => element === document.activeElement), true);
   assert.equal(recordCount(), recordBaseline + 2);
   console.log("PASS UI a late public job AI response preserves manual company edits and a deliberately cleared role");
 
@@ -915,6 +928,7 @@ try {
   await recordEntered;
   assert.equal(await panel.locator("#recordCompany").isDisabled(), true);
   assert.equal(await panel.locator("#recordRole").isDisabled(), true);
+  assert.equal(await recordType.isDisabled(), true);
   assert.equal(await panel.locator("#prepare").isDisabled(), true);
   await panel.locator("#saveRecordAnyway").dispatchEvent("click");
   await target.reload();
@@ -925,6 +939,7 @@ try {
   assert.match(await panel.locator("#recordCard").textContent(), /已记录.*页面已变化/);
   assert.ok(storage.session[sessionKey].recordSaved?.id);
   assert.equal(storage.local["applicationTracker.records"].at(-1).role, "人工岗位");
+  assert.equal(storage.local["applicationTracker.records"].at(-1).applicationType, "寒假实习");
   console.log("PASS UI freezes record saving, rejects duplicate clicks and keeps a committed save marked successful when navigation precedes its response");
   await panel.unroute("https://api.openai.com/v1/responses");
   const aliasLabel = "请举例说明你是如何解决问题的", broadLabel = "你如何处理工作中信息不完整的情况？";
@@ -1153,6 +1168,64 @@ try {
   assert.deepEqual(await target.locator("input").evaluateAll((nodes) => nodes.map((node) => node.value)), ["", "", "", "", "", ""]);
   console.log("PASS UI pauses positional school answers after inserting a block, keeps them pending on another refresh and accepts an explicit choice");
 
+  const workProfile = { email: "work-fixture@example.com", internships: [
+    { company: "Example A", role: "Analyst A", period: "2025-06-10 - 2025-08-09" },
+    { company: "Example B", role: "Analyst B", period: "2024-03-04 - 2024-04-05" }
+  ] };
+  await writeStorage("local", { "applicationTracker.profile": workProfile });
+  const workFields = (number) => `
+    <label>Company Name<input id="work-${number}-company" value="${number === 1 ? "Example A" : ""}"></label>
+    <label>Job Title<input id="work-${number}-role"></label>
+    <label>From (DD/MM/YYYY)<input id="work-${number}-start" class="Wdate" onclick="WdatePicker({dateFmt:'dd/MM/yyyy'})"></label>
+    <label>To (DD/MM/YYYY)<input id="work-${number}-end" class="Wdate" onclick="WdatePicker({dateFmt:'dd/MM/yyyy'})"></label>`;
+  await target.setContent(`<!doctype html><title>Example application</title><form>
+    <section><h2>Contact Details</h2><label>Email Address<input id="work-email" type="email"></label></section>
+    <section><h2>Working Experience</h2><fieldset id="work-block"><legend>Working Experience</legend>${workFields(1)}</fieldset>
+    <button type="button" id="add-work">Add</button></section>
+    <template id="work-template"><div id="added-work">${workFields(2)}<button type="button" id="cancel-work">Cancel</button></div></template></form>`);
+  await target.evaluate(() => {
+    document.querySelector("#add-work").addEventListener("click", () => {
+      const fields = document.querySelector("#work-template").content.cloneNode(true);
+      fields.querySelector("#cancel-work").addEventListener("click", () => document.querySelector("#added-work").remove());
+      document.querySelector("#work-block").append(fields);
+    });
+  });
+  if (await panel.locator("#language").inputValue() !== "en") await panel.locator("#language").selectOption("en");
+  await completePanelAction("#prepare"); await expandQuestions();
+  assert.equal(plannedSiteField("work-1-start").answer, "10/06/2025");
+  assert.equal(plannedSiteField("work-1-end").answer, "09/08/2025");
+  await bindingChoice(1).selectOption("experience.internship.0");
+  await panel.waitForFunction(async (key) => Object.values((await chrome.storage.session.get(key))[key]?.bindings || {}).includes("experience.internship.0"), sessionKey);
+  await previewForSite("work-1-role").locator("[data-answer]").fill("Edited role for the first row");
+  await panel.waitForFunction(async (key) => (await chrome.storage.session.get(key))[key]?.plan.some((item) => item.edited && item.identity?.id === "work-1-role"), sessionKey);
+
+  await target.locator("#add-work").click();
+  await completePanelAction("#refresh"); await expandQuestions();
+  const groupingWarning = panel.getByText("这组经历无法分开，请定位到网页逐项填写。", { exact: true });
+  assert.equal(await groupingWarning.isVisible(), true);
+  assert.equal(await panel.locator("[data-binding]").count(), 0);
+  assert.equal(plannedSiteField("work-1-company").groupId, plannedSiteField("work-2-company").groupId);
+  for (const id of ["work-1-role", "work-1-start", "work-2-company", "work-2-start"]) {
+    const item = plannedSiteField(id);
+    assert.equal(item.experienceGroupingConflict, true);
+    assert.equal(item.supported, false);
+    assert.equal(item.selected, false);
+    assert.equal(item.answer, "");
+  }
+  await previewForSite("work-2-company").locator("[data-locate]").click();
+  await target.waitForFunction(() => document.querySelector("#work-2-company").getAnimations().length > 0);
+  await completePanelAction("#fill");
+  assert.equal(await target.locator("#work-email").inputValue(), workProfile.email);
+  assert.equal(await target.locator("#work-1-company").inputValue(), "Example A");
+  for (const id of ["work-1-role", "work-1-start", "work-2-company", "work-2-start"]) assert.equal(await target.locator(`#${id}`).inputValue(), "");
+
+  await target.locator("#cancel-work").click();
+  await completePanelAction("#refresh"); await expandQuestions();
+  assert.equal(await groupingWarning.count(), 0);
+  assert.equal(await bindingChoice(1).isVisible(), true);
+  assert.equal(plannedSiteField("work-1-start").supported, true);
+  console.log("PASS UI rechecks a merged Working Experience group after Add and Cancel, preserves website entries and locates blocked fields");
+
   const nameProfile = { fullNameZh: "示例中文姓名", fullName: "Example Applicant" };
   await writeStorage("local", { "applicationTracker.profile": nameProfile, "applicationTracker.aiSettings": { enabled: false }, "applicationTracker.assistant.memories.v2": [] });
   await target.setContent('<!doctype html><title>中文申请信息</title><h1>申请人信息</h1><label>英文姓名<input id="english-name"></label>');
@@ -1173,5 +1246,5 @@ try {
   assert.deepEqual(storage.local["applicationTracker.profile"], nameProfile);
   console.log("PASS UI saves the English-name answer with English memory metadata after filling it on a Chinese page");
   assert.deepEqual(errors, []);
-  console.log("UI integration cases passed: 54 (Chrome API adapter and local AI stub; not live-model validation)");
+  console.log("UI integration cases passed: 55 (Chrome API adapter and local AI stub; not live-model validation)");
 } finally { await browser.close(); await new Promise((r) => server.close(r)); }

@@ -5,7 +5,7 @@ import { STATUS_KEYS } from "./constants.js";
 export const BACKUP_FORMAT = "application-tracker-backup";
 export const BACKUP_SCHEMA_VERSION = 3;
 export const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
-const recordFields = ["id", "company", "role", "base", "portalLink", "pageTitle", "source", "appliedDate", "status", "statusHistory", "nextActionDate", "jdText", "notes", "createdAt", "updatedAt"];
+const recordFields = ["id", "company", "role", "applicationType", "base", "portalLink", "pageTitle", "source", "appliedDate", "status", "statusHistory", "nextActionDate", "jdText", "notes", "createdAt", "updatedAt"];
 const memoryFields = ["id", "question", "answer", "language", "entityId", "scope", "scopeVersion", "confirmed", "origin", "contextPath", "updatedAt", "createdAt", "history", "section", "group", "category", "source", "pageUrl", "displayQuestion", "lastUsedAt"];
 const internshipFields = ["company", "companyZh", "role", "roleZh", "period", "description", "descriptionZh"];
 const dataFields = ["records", "profile", "memories", "legacyMemories", "legacyMemoryBackup"];

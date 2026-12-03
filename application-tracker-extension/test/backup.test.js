@@ -9,7 +9,7 @@ const memory = (id, answer = "示例答案") => ({ id, question: "其他技能",
 const state = (overrides = {}) => ({ records: [], profile: {}, memories: [], legacyMemories: [], legacyMemoryBackup: [], ...overrides });
 
 test("full backup round-trips records, profile, scopes and both legacy stores without credentials", () => {
-  const original = state({ records: [record("one")], profile: { fullNameZh: "测试用户", internships: [{ companyZh: "示例公司" }], apiKey: "SECRET" }, memories: [memory("m1")], legacyMemories: [memory("old")], legacyMemoryBackup: [memory("original")], apiKey: "SECRET", settings: { apiKey: "SECRET" } });
+  const original = state({ records: [{ ...record("one"), applicationType: "寒假实习" }], profile: { fullNameZh: "测试用户", internships: [{ companyZh: "示例公司" }], apiKey: "SECRET" }, memories: [memory("m1")], legacyMemories: [memory("old")], legacyMemoryBackup: [memory("original")], apiKey: "SECRET", settings: { apiKey: "SECRET" } });
   const backup = createBackup(original, now);
   assert.equal(JSON.stringify(backup).includes("SECRET"), false);
   const checked = validateBackup(JSON.parse(JSON.stringify(backup)));
@@ -18,6 +18,8 @@ test("full backup round-trips records, profile, scopes and both legacy stores wi
   assert.equal(checked.data.memories[0].scope, "https://example.com/apply?id=1");
   assert.equal(checked.data.memories[0].scopeVersion, 2);
   assert.equal(checked.data.legacyMemoryBackup[0].id, "original");
+  delete backup.data.records[0].applicationType;
+  assert.equal(validateBackup(backup).data.records[0].applicationType, "");
 });
 
 test("validation rejects unexpected settings, incompatible versions and broken records before restore", () => {

@@ -1,4 +1,4 @@
-import { DEFAULT_STATUS, SOURCE_KEYS, STATUS_KEYS } from "./constants.js";
+import { APPLICATION_TYPES, DEFAULT_STATUS, SOURCE_KEYS, STATUS_KEYS } from "./constants.js";
 import { toDateInputValue } from "./dateUtils.js";
 
 export function createId() {
@@ -12,6 +12,7 @@ export function emptyRecordDraft() {
   return {
     company: "",
     role: "",
+    applicationType: "",
     base: "",
     portalLink: "",
     pageTitle: "",
@@ -121,6 +122,7 @@ export function normalizeDraft(draft) {
   const normalized = {
     company: stringValue(draft.company),
     role: stringValue(draft.role),
+    applicationType: stringValue(draft.applicationType),
     base: stringValue(draft.base),
     portalLink: stringValue(draft.portalLink),
     pageTitle: stringValue(draft.pageTitle),
@@ -140,6 +142,9 @@ export function normalizeDraft(draft) {
   }
   if (normalized.source && !SOURCE_KEYS.has(normalized.source)) {
     throw new Error(`Invalid source: ${normalized.source}`);
+  }
+  if (normalized.applicationType && !APPLICATION_TYPES.includes(normalized.applicationType)) {
+    throw new Error(`投递类型包含不支持的值：${normalized.applicationType}`);
   }
 
   return normalized;

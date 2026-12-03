@@ -57,8 +57,9 @@ async function applyMutation(storage, mutation) {
     else if (operation === "record.patch") {
       const index = records.findIndex((entry) => entry.id === mutation.id);
       if (index < 0) throw new Error("此投递记录已删除，请刷新列表");
-      conflict(mutation.expected, records[index]);
-      result = updateRecord(records[index], mutation.changes); records[index] = result;
+      const existing = records[index];
+      conflict(mutation.expected, { ...existing, applicationType: existing.applicationType ?? "" });
+      result = updateRecord(existing, mutation.changes); records[index] = result;
     } else if (operation === "record.delete") records = records.filter((entry) => entry.id !== mutation.id);
     else throw new Error("未知的记录操作");
     await storage.set({ [STORAGE_KEY]: records }); return result;
