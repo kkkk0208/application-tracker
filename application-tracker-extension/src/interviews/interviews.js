@@ -15,6 +15,7 @@ const bank = mountQuestionBank(el("bankView"));
 let items = [], recordsById = new Map(), readOnly = true, loaded = false;
 let status = "", generation = 0, timer, refreshAfterDialog = false;
 let countdownTimer;
+let questionView = { interviewId: null, filter: "", expanded: new Set() };
 const tabs = new Map();
 const advancedIds = ["applicationType", "roundFilter", "outcomeFilter", "dateFrom", "dateTo"];
 const viewLinks = document.querySelectorAll(".view-nav [data-view]");
@@ -93,6 +94,7 @@ async function showRoute({ focusSection = false } = {}) {
   refreshAfterDialog = false;
   const params = new URLSearchParams(location.search);
   const id = params.get("interviewId"), action = params.get("action");
+  if (questionView.interviewId !== id) questionView = { interviewId: id, filter: "", expanded: new Set() };
   const detail = Boolean(id || action === "new");
   const view = activeView(params);
   const showBank = !detail && view === "bank";
@@ -147,7 +149,7 @@ async function showRoute({ focusSection = false } = {}) {
     if (mode === "new" && recordId && !recordsById.has(recordId)) tell("原投递已删除，请重新选择关联投递。", true);
     document.title = `${meeting ? roundTitle(meeting) : "新建面试"} · 面试`;
     mountInterviewEditor(el("editorView"), {
-      meeting, recordId: recordsById.has(recordId) ? recordId : null, records, readOnly, mode,
+      meeting, recordId: recordsById.has(recordId) ? recordId : null, records, readOnly, mode, questionView,
       round: Object.hasOwn(roundLabels, params.get("round")) ? params.get("round") : "first",
       onNew: goNew, onEdit: item => go(meetingHref(item.id, true)),
       onBack: () => back(mode === "edit" && id ? meetingHref(id) : listHref),

@@ -178,14 +178,22 @@ try {
     await page.getByText("其他页面的修改", { exact: true }).waitFor();
   });
   const questionForm = () => page.getByRole("dialog").locator("#questionForm");
-  async function addQuestion(text) {
+  const questionsCard = () => page.getByRole("region", { name: "面试问题", exact: true });
+  const questionRow = text => questionsCard().locator(".ie-question").filter({ hasText: text });
+  const questionToggle = text => questionRow(text).locator(".ie-question-toggle");
+  async function waitQuestionExpanded(text, expanded) {
+    const row = questionRow(text);
+    await row.locator('.ie-question-toggle[aria-expanded="' + expanded + '"]').waitFor();
+    await row.locator(".ie-question-details").waitFor({ state: expanded ? "visible" : "hidden" });
+  }
+  async function addQuestion(text, type = "behavioral") {
     await button("添加问题").click();
     const form = questionForm();
     await field("问题原文", form).fill(text);
-    await field("题型", form).selectOption("behavioral");
+    await field("题型", form).selectOption(type);
     await field("我的回答要点", form).fill("先确认范围，再整理结果");
     await form.getByRole("button", { name: "保存问题" }).click();
-    await page.getByRole("heading", { name: text, exact: true }).waitFor();
+    await waitQuestionExpanded(text, true);
   }
   await check("interview questions retain the answer, order, rating and edited category", async () => {
     await addQuestion("怎么安排并行任务？");
@@ -809,6 +817,7 @@ try {
     const origin = bank.getByRole("link", { name: "查看原面试", exact: true });
     checkLink(await origin.getAttribute("href"), "interviews.html", { interviewId: originalQuestion.interviewId });
     await origin.click();
+    await questionToggle(originalQuestion.text).click();
     await page.locator("#editorView").getByText("其他页面的回答修订。", { exact: true }).waitFor();
     await page.goBack();
     await bank.waitFor();
@@ -830,6 +839,141 @@ try {
     await page.waitForURL(interviewsListUrl);
     await rows.getByText(completedRecord.company, { exact: true }).waitFor();
     assert.ok(outbound.every(origin => origin === new URL(endpoint).origin));
+  });
+
+  const layoutRound = "问题区布局验收";
+  const otherLayoutRound = "问题状态切换验收";
+  const layoutMeeting = await mutate(recordsPage, "interview.create", { draft: { round: "other", roundLabel: layoutRound } });
+  const otherLayoutMeeting = await mutate(recordsPage, "interview.create", { draft: { round: "other", roundLabel: otherLayoutRound } });
+  const layoutPrompts = [
+    { text: "请简要介绍一下你自己。", category: "self_intro", rating: "strong",
+      answerSummary: "用审计实习中的项目经历说明岗位匹配度。", reason: "结构清楚，例子具体。",
+      betterPoints: ["补充量化成果", "把结尾落到岗位要求"] },
+    { text: "请举例说明你如何处理团队分歧。", category: "behavioral", rating: "solid" },
+    { text: "多项工作同时到期时，你如何判断优先级？", category: "behavioral", rating: "improve" },
+    { text: "你会用什么步骤核对一份财务报表？", category: "technical", rating: "missed" },
+    { text: "你怎么看待审计行业的技术变化？", category: "other", categoryLabel: "行业判断" },
+    { text: "你希望从这段实习中获得什么经验？", category: "other" }
+  ];
+  for (const [index, prompt] of layoutPrompts.entries()) {
+    await mutate(recordsPage, "question.create", { draft: { ...prompt, interviewId: layoutMeeting.id, order: index + 1 } });
+  }
+  const otherPrompt = "描述一次你主动解决问题的经历。";
+  await mutate(recordsPage, "question.create", { draft: { interviewId: otherLayoutMeeting.id, text: otherPrompt, category: "behavioral" } });
+  const questionFilter = name => questionsCard().getByRole("group", { name: "按题型筛选", exact: true })
+    .getByRole("button", { name, exact: true });
+  const questionCount = () => questionsCard().locator(".ie-questions-count");
+  const intro = layoutPrompts[0].text;
+  const behavior = layoutPrompts[1].text;
+  async function questionScreenshot(name) {
+    await mkdir(artifacts, { recursive: true });
+    await questionsCard().screenshot({ path: path.join(artifacts, "questions-" + name + ".png"), animations: "disabled" });
+  }
+  await check("question rows default collapsed, support mouse and keyboard, and expose details independently", async () => {
+    await page.getByRole("link", { name: layoutRound, exact: true }).click();
+    for (const { text } of layoutPrompts) await waitQuestionExpanded(text, false);
+    assert.equal(await questionCount().textContent(), "6 题");
+    assert.equal(await questionsCard().getByRole("button", { name: "编辑问题", exact: true }).count(), 0);
+    assert.equal(await questionsCard().getByRole("button", { name: "删除问题", exact: true }).count(), 0);
+    assert.equal(await questionsCard().getByText("我的回答要点", { exact: true }).isVisible(), false);
+    assert.equal(await questionsCard().getByText("评级理由", { exact: true }).isVisible(), false);
+    assert.equal(await questionsCard().getByText("改进要点", { exact: true }).isVisible(), false);
+    assert.equal(await questionRow(intro).locator(".ie-question-type").textContent(), "自我介绍");
+    const before = await readData(page);
+    await questionScreenshot("collapsed");
+    assert.equal(await questionToggle(intro).getAttribute("aria-controls"),
+      await questionRow(intro).locator(".ie-question-details").getAttribute("id"));
+    await questionToggle(intro).click();
+    await waitQuestionExpanded(intro, true);
+    assert.equal(await questionRow(intro).getByText("我的回答要点", { exact: true }).isVisible(), true);
+    assert.equal(await questionRow(intro).getByText("评级理由", { exact: true }).isVisible(), true);
+    assert.equal(await questionRow(intro).getByRole("listitem").count(), 2);
+    await questionScreenshot("expanded");
+    await questionToggle(behavior).focus();
+    await page.keyboard.press("Enter");
+    await waitQuestionExpanded(behavior, true);
+    await waitQuestionExpanded(intro, true);
+    await page.keyboard.press("Space");
+    await waitQuestionExpanded(behavior, false);
+    await waitQuestionExpanded(intro, true);
+    await questionsCard().getByRole("button", { name: "全部展开", exact: true }).click();
+    assert.equal(await questionsCard().locator(".ie-question-toggle[aria-expanded=true]").count(), layoutPrompts.length);
+    await questionsCard().getByRole("button", { name: "全部收起", exact: true }).click();
+    assert.equal(await questionsCard().locator(".ie-question-toggle[aria-expanded=true]").count(), 0);
+    assert.deepEqual(await readData(page), before);
+  });
+
+  await check("question filters show present category counts, distinguish custom categories, and do not change storage", async () => {
+    const before = await readData(page);
+    assert.equal(await questionFilter("全部 6").getAttribute("aria-pressed"), "true");
+    assert.equal(await questionFilter("案例题 0").count(), 0);
+    await questionFilter("行为题 2").click();
+    assert.equal(await questionFilter("行为题 2").getAttribute("aria-pressed"), "true");
+    assert.equal(await questionCount().textContent(), "2 / 6");
+    assert.equal(await questionsCard().locator(".ie-question:visible").count(), 2);
+    await questionRow(behavior).waitFor();
+    await questionScreenshot("filtered");
+    await questionFilter("行业判断 1").click();
+    assert.equal(await questionCount().textContent(), "1 / 6");
+    await questionRow(layoutPrompts[4].text).waitFor();
+    assert.equal(await questionRow(layoutPrompts[5].text).isVisible(), false);
+    await questionFilter("其他 1").click();
+    await questionRow(layoutPrompts[5].text).waitFor();
+    assert.equal(await questionRow(layoutPrompts[4].text).isVisible(), false);
+    await page.setViewportSize({ width: 375, height: 760 });
+    await assertNoHorizontalOverflow(page);
+    await page.setViewportSize({ width: 1280, height: 860 });
+    assert.deepEqual(await readData(page), before);
+  });
+
+  await check("new questions open through filters, edits preserve expansion, and removing the last filtered row shows an empty state", async () => {
+    const newPrompt = "如果关键资料缺失，你会如何推进工作？";
+    await addQuestion(newPrompt, "case");
+    assert.equal(await questionFilter("全部 7").getAttribute("aria-pressed"), "true");
+    await questionRow(newPrompt).getByRole("button", { name: "编辑问题", exact: true }).click();
+    const form = questionForm();
+    assert.equal(await questionToggle(newPrompt).getAttribute("aria-expanded"), "true");
+    await field("我的回答要点", form).fill("取消后不应保存的改动");
+    await form.getByRole("button", { name: "取消", exact: true }).click();
+    await waitQuestionExpanded(newPrompt, true);
+    assert.equal(await questionRow(newPrompt).getByText("取消后不应保存的改动", { exact: true }).isVisible(), false);
+    await questionFilter("案例题 1").click();
+    await questionRow(newPrompt).getByRole("button", { name: "编辑问题", exact: true }).click();
+    await field("题型", form).selectOption("resume");
+    await field("我的回答要点", form).fill("先确认可取得的替代资料。");
+    await form.getByRole("button", { name: "保存问题", exact: true }).click();
+    await waitQuestionExpanded(newPrompt, true);
+    await questionRow(newPrompt).getByText("先确认可取得的替代资料。", { exact: true }).waitFor();
+    assert.equal(await questionFilter("全部 7").getAttribute("aria-pressed"), "true");
+    await questionFilter("简历经历 1").click();
+    await clickWithDecision(questionRow(newPrompt).getByRole("button", { name: "删除问题", exact: true }), /删除这道面试问题/, true);
+    await questionsCard().getByText("这个题型下没有问题", { exact: true }).waitFor();
+    assert.equal(await questionCount().textContent(), "0 / 6");
+    assert.equal(await questionFilter("简历经历 1").count(), 0);
+    await questionFilter("全部 6").click();
+    assert.equal(await questionsCard().locator(".ie-question:visible").count(), 6);
+  });
+
+  await check("refreshing or switching interviews clears expanded rows and returns to the All filter", async () => {
+    const before = await readData(page);
+    await questionFilter("行为题 2").click();
+    await questionToggle(behavior).click();
+    await waitQuestionExpanded(behavior, true);
+    await page.reload();
+    await waitQuestionExpanded(behavior, false);
+    assert.equal(await questionFilter("全部 6").getAttribute("aria-pressed"), "true");
+    await questionFilter("行为题 2").click();
+    await questionToggle(behavior).click();
+    await waitQuestionExpanded(behavior, true);
+    await button("返回").click();
+    await page.getByRole("link", { name: otherLayoutRound, exact: true }).click();
+    await waitQuestionExpanded(otherPrompt, false);
+    assert.equal(await questionFilter("全部 1").getAttribute("aria-pressed"), "true");
+    await button("返回").click();
+    await page.getByRole("link", { name: layoutRound, exact: true }).click();
+    await waitQuestionExpanded(behavior, false);
+    assert.equal(await questionFilter("全部 6").getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await readData(page), before);
   });
 
   assert.deepEqual(errors, []);

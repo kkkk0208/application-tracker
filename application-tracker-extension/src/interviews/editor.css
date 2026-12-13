@@ -41,14 +41,57 @@
 .ie-error { margin: 0; padding: 10px 13px; border-radius: 6px; color: #8b322c; background: #fff0ec; }
 .ie-facts, .ie-q-facts { margin: 0; }
 .ie-fact { display: grid; gap: 3px; align-content: start; }
-.ie-fact dd, .ie-question h3 { margin: 0; white-space: pre-wrap; }
+.ie-fact dd { margin: 0; white-space: pre-wrap; }
 .ie-q-facts { display: grid; gap: 11px; }
-.ie-questions { display: grid; gap: 14px; }
-.ie-questions:not(:empty) { margin-top: 12px; }
-.ie-question { display: grid; align-content: start; gap: 10px; padding: 15px; border-radius: 8px; background: #f5f8f5; }
-.ie-question h3 { font-size: 16px; line-height: 1.5; }
-.ie-question .ie-button { font-size: 13px; }
+.ie-questions-header, .ie-questions-tools { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.ie-questions-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.ie-questions-header .ie-section-title { margin: 0; }
+.ie-questions-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.ie-questions-card .ie-error { margin-top: 12px; }
+.ie-questions-tools { margin-top: 12px; }
+.ie-question-filters, .ie-question-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.ie-question-bulk { margin-inline-start: auto; }
+.ie-question-filters button, .ie-question-bulk button, .ie-question-actions .ie-button {
+  padding: 5px 8px; font-size: 13px; line-height: 1.35;
+}
+.ie-question-filters button { color: var(--muted); background: #fff; border-color: var(--line); overflow-wrap: anywhere; }
+.ie-question-filters button[aria-pressed=true] { background: #e9f3ec; border-color: #8eaf9c; color: var(--green); }
+.ie-question-bulk button { color: var(--green); background: transparent; border-color: transparent; }
+.ie-questions { margin-top: 12px; border-top: 1px solid var(--line); }
+.ie-question + .ie-question { border-top: 1px solid var(--line); }
+.ie-question-toggle {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 14px; align-items: center;
+  gap: 10px; width: 100%; padding: 9px 10px; text-align: start;
+  border: 0; border-radius: 4px; background: transparent; color: var(--ink);
+}
+.ie-question-toggle:hover, .ie-question-toggle[aria-expanded=true] { background: #f5f8f5; }
+.ie-question-toggle:focus-visible { outline-offset: -2px; }
+.ie-question-mark {
+  display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid transparent;
+  border-radius: 50%; font-size: 12px; font-weight: 700;
+}
+.ie-question-mark[data-rating=strong] { background: #dff1e5; color: #245740; }
+.ie-question-mark[data-rating=solid] { background: #e5edf7; color: #355276; }
+.ie-question-mark[data-rating=improve] { background: #fbedd9; color: #784f18; }
+.ie-question-mark[data-rating=missed] { background: #f6e2df; color: #8b3d37; }
+.ie-question-mark[data-rating=unrated] { border-color: #9eada4; border-style: dashed; }
+.ie-question-text, .ie-question-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ie-question-text { font-size: 15px; font-weight: 600; line-height: 1.45; }
+.ie-question-toggle[aria-expanded=true] .ie-question-text { white-space: pre-wrap; }
+.ie-question-type {
+  max-width: min(24vw, 160px); padding: 3px 7px; border-radius: 5px;
+  background: #edf2ee; color: var(--muted); font-size: 12px; font-weight: 500;
+}
+.ie-question-chevron { text-align: center; color: var(--green); }
+.ie-question-details { padding: 10px 10px 14px 42px; }
+.ie-question-details dt { color: var(--muted); font-size: 12px; }
+.ie-question-details ul { margin: 0; padding-inline-start: 1.3em; list-style: disc; }
+.ie-question-actions { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.ie-question-details dl + .ie-question-actions { margin-top: 12px; }
+.ie-questions-empty { padding: 14px 10px 2px; color: var(--muted); font-size: 14px; }
 @media (max-width: 600px) {
   .ie-fields, .ie-facts { grid-template-columns: 1fr; }
   .ie-dialog, .ie-card { padding: 15px; }
+  .ie-question-toggle { gap: 7px; padding-inline: 5px; }
+  .ie-question-details { padding-inline-start: 34px; }
 }

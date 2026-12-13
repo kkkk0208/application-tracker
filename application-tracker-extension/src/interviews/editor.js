@@ -194,7 +194,7 @@ function meetingForm(root, context, alive) {
   }, () => alive() && !submitted);
 }
 
-function questionDialog(root, meeting, question, order, refresh, alive) {
+function questionDialog(root, meeting, question, order, { onSaved, onClose, alive }) {
   const q = question || {};
   const dialog = element("dialog", "ie-dialog");
   const form = element("form", "ie-question-form");
@@ -230,20 +230,26 @@ function questionDialog(root, meeting, question, order, refresh, alive) {
     try {
       const draft = values();
       if (!draft.text) throw new Error("请填写问题原文。");
+      let saved = question;
       if (question) {
         const changes = changesSince(initial, draft);
-        if (Object.keys(changes).length) await requestStorageMutation({ operation: "question.patch", id: q.id, baseVersion: q.version, changes });
+        if (Object.keys(changes).length) {
+          saved = await requestStorageMutation({ operation: "question.patch", id: q.id, baseVersion: q.version, changes });
+        }
       } else {
-        await requestStorageMutation({ operation: "question.create", draft: { ...draft, interviewId: meeting.id } });
+        saved = await requestStorageMutation({ operation: "question.create", draft: { ...draft, interviewId: meeting.id } });
       }
-      if (alive()) dialog.close();
+      if (alive()) {
+        onSaved(saved);
+        dialog.close();
+      }
     } finally { saving = false; }
   }, alive);
   dialog.append(form);
   root.append(dialog);
   dialog.addEventListener("close", () => {
     dialog.remove();
-    if (alive()) void refresh();
+    if (alive()) onClose();
   }, { once: true });
   dialog.showModal();
   form.elements.text.focus();
@@ -252,59 +258,180 @@ function questionDialog(root, meeting, question, order, refresh, alive) {
 function addFact(list, label, value) {
   if (value == null || value === "") return;
   const row = element("div", "ie-fact");
-  row.append(element("dt", "", label), element("dd", "", value));
+  const detail = element("dd");
+  if (value instanceof Node) detail.append(value);
+  else detail.textContent = value;
+  row.append(element("dt", "", label), detail);
   list.append(row);
 }
 
-function questionsSection(root, meeting, readOnly, alive) {
-  const card = section(root, "面试问题");
-  const list = element("div", "ie-questions");
+function questionCategory(item) {
+  const custom = item.category === "other" && String(item.categoryLabel ?? "").trim();
+  if (custom) return { key: "custom:" + custom, label: custom };
+  const label = Object.hasOwn(categories, item.category) ? categories[item.category] : item.category || categories.other;
+  return { key: "category:" + item.category, label };
+}
+
+const ratingMarks = { strong: "亮", solid: "稳", improve: "改", missed: "漏" };
+
+function questionRow(item, index, view, editable, edit, remove) {
+  const entry = element("article", "ie-question");
+  const details = element("div", "ie-question-details");
+  details.id = "ie-question-details-" + index;
+  const toggle = button("", () => setExpanded(details.hidden));
+  toggle.className = "ie-question-toggle";
+  toggle.setAttribute("aria-controls", details.id);
+  const rating = Object.hasOwn(ratingMarks, item.rating) ? item.rating : "unrated";
+  const mark = element("span", "ie-question-mark", ratingMarks[rating]);
+  mark.dataset.rating = rating;
+  mark.title = ratings[rating] || "不评";
+  mark.setAttribute("aria-hidden", "true");
+  const prompt = element("span", "ie-question-text", item.text);
+  prompt.title = item.text;
+  const type = element("span", "ie-question-type", questionCategory(item).label);
+  type.title = type.textContent;
+  const chevron = element("span", "ie-question-chevron");
+  chevron.setAttribute("aria-hidden", "true");
+  toggle.append(mark, prompt, type, chevron);
+
+  function setExpanded(expanded) {
+    if (expanded) view.expanded.add(item.id);
+    else view.expanded.delete(item.id);
+    details.hidden = !expanded;
+    toggle.setAttribute("aria-expanded", String(expanded));
+    chevron.textContent = expanded ? "▾" : "▸";
+  }
+  setExpanded(view.expanded.has(item.id));
+
+  const facts = element("dl", "ie-q-facts");
+  addFact(facts, "我的回答要点", item.answerSummary);
+  addFact(facts, "评级理由", item.reason);
+  if (Array.isArray(item.betterPoints) && item.betterPoints.length) {
+    const points = element("ul", "ie-question-points");
+    for (const point of item.betterPoints) points.append(element("li", "", point));
+    addFact(facts, "改进要点", points);
+  }
+  addFact(facts, "标签", Array.isArray(item.tags) ? item.tags.join(" · ") : "");
+  if (facts.children.length) details.append(facts);
+  else details.append(element("p", "ie-muted", "还没有填写回答要点。"));
+  if (editable) {
+    const bar = element("div", "ie-question-actions");
+    const deleteButton = button("删除问题", () => remove(item, deleteButton), "ie-danger");
+    bar.append(button("编辑问题", () => edit(item)), deleteButton);
+    details.append(bar);
+  }
+  entry.append(toggle, details);
+  return { entry, toggle, setExpanded };
+}
+
+function questionsSection(root, meeting, readOnly, view, alive) {
+  const card = element("section", "ie-card ie-questions-card");
+  const header = element("header", "ie-questions-header");
+  const heading = element("div", "ie-questions-heading");
+  const title = element("h2", "ie-section-title", "面试问题");
+  title.id = "ie-questions-title";
+  card.setAttribute("aria-labelledby", title.id);
+  const count = element("span", "ie-questions-count");
+  count.setAttribute("aria-live", "polite");
+  heading.append(title, count);
+  const add = button("添加问题", () => edit(null));
+  add.disabled = true;
+  add.hidden = readOnly;
+  header.append(heading, add);
+  card.append(header);
   const report = alertLine(card);
-  const toolbar = actions(card);
-  card.append(list);
-  let items = [], questionReadOnly = readOnly;
-  const add = button("添加问题", () => {
+  const toolbar = element("div", "ie-questions-tools");
+  const filters = element("div", "ie-question-filters");
+  filters.setAttribute("role", "group");
+  filters.setAttribute("aria-label", "按题型筛选");
+  const bulk = element("div", "ie-question-bulk");
+  bulk.setAttribute("role", "group");
+  bulk.setAttribute("aria-label", "展开或收起问题");
+  bulk.append(button("全部展开", () => setVisibleExpanded(true)), button("全部收起", () => setVisibleExpanded(false)));
+  toolbar.append(filters, bulk);
+  toolbar.hidden = true;
+  const list = element("div", "ie-questions");
+  card.append(toolbar, list);
+  root.append(card);
+
+  let items = [], questionReadOnly = readOnly, revision = 0;
+  const visibleRows = new Map();
+  function setVisibleExpanded(expanded) {
+    for (const row of visibleRows.values()) row.setExpanded(expanded);
+  }
+  function edit(item) {
     if (questionReadOnly) return;
-    const next = items.reduce((largest, item) => Math.max(largest, item.order), 0) + 1;
-    questionDialog(root, meeting, null, next, refresh, alive);
-  });
-  async function refresh() {
+    const order = item?.order ?? items.reduce((largest, entry) => Math.max(largest, entry.order), 0) + 1;
+    let focusId = item?.id;
+    questionDialog(root, meeting, item, order, {
+      alive,
+      onSaved(saved) {
+        focusId = saved.id;
+        view.expanded.add(saved.id);
+        if (view.filter && view.filter !== questionCategory(saved).key) view.filter = "";
+      },
+      onClose() { void refresh(focusId); }
+    });
+  }
+  async function remove(item, control) {
+    if (!window.confirm("删除这道面试问题及其回答记录？")) return;
+    control.disabled = true;
+    try {
+      await requestStorageMutation({ operation: "question.delete", id: item.id, baseVersion: item.version });
+      view.expanded.delete(item.id);
+      await refresh();
+    } catch (error) { if (alive()) report(error.message); }
+    finally { control.disabled = false; }
+  }
+  function render() {
+    const counts = new Map();
+    const visible = [];
+    for (const item of items) {
+      const { key, label } = questionCategory(item);
+      if (!counts.has(key)) counts.set(key, { label, count: 0 });
+      counts.get(key).count++;
+      if (!view.filter || view.filter === key) visible.push(item);
+    }
+    count.textContent = view.filter ? `${visible.length} / ${items.length}` : `${items.length} 题`;
+    filters.replaceChildren();
+    for (const [key, group] of [["", { label: "全部", count: items.length }], ...counts]) {
+      const control = button(`${group.label} ${group.count}`, () => {
+        view.filter = key;
+        render();
+        filters.querySelector('[aria-pressed="true"]')?.focus();
+      });
+      control.setAttribute("aria-pressed", String(view.filter === key));
+      filters.append(control);
+    }
+    toolbar.hidden = false;
+    bulk.hidden = !visible.length;
+    visibleRows.clear();
+    const rows = document.createDocumentFragment();
+    for (const [index, item] of visible.entries()) {
+      const row = questionRow(item, index, view, !questionReadOnly, edit, remove);
+      visibleRows.set(item.id, row);
+      rows.append(row.entry);
+    }
+    if (!visible.length) {
+      rows.append(element("p", "ie-muted ie-questions-empty", view.filter ? "这个题型下没有问题" : "还没有记录问题。"));
+    }
+    list.replaceChildren(rows);
+  }
+  async function refresh(focusId) {
+    const turn = ++revision;
     try {
       const result = await listQuestions({ interviewId: meeting.id });
-      if (!alive()) return;
+      if (!alive() || revision !== turn) return;
       questionReadOnly = readOnly || result.readOnly;
-      toolbar.replaceChildren();
-      if (!questionReadOnly) toolbar.append(add);
+      add.hidden = questionReadOnly;
+      add.disabled = questionReadOnly;
       report(result.warning || "");
       items = [...result.items].sort((a, b) => a.order - b.order || String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id)));
-      list.replaceChildren();
-      if (!items.length) list.append(element("p", "ie-muted", "还没有记录问题。"));
-      for (const item of items) {
-        const entry = element("article", "ie-question");
-        const labels = [categories[item.category] || item.category, item.categoryLabel, ratings[item.rating]].filter(Boolean);
-        entry.append(element("small", "ie-muted", labels.join(" · ")), element("h3", "", item.text));
-        const facts = element("dl", "ie-q-facts");
-        addFact(facts, "我的回答要点", item.answerSummary);
-        addFact(facts, "评级理由", item.reason);
-        addFact(facts, "改进要点", asLines(item.betterPoints));
-        addFact(facts, "标签", Array.isArray(item.tags) ? item.tags.join(" · ") : "");
-        if (facts.children.length) entry.append(facts);
-        if (!questionReadOnly) {
-          const row = actions(entry);
-          const remove = button("删除问题", async () => {
-            if (!window.confirm("删除这道面试问题及其回答记录？")) return;
-            remove.disabled = true;
-            try { await requestStorageMutation({ operation: "question.delete", id: item.id, baseVersion: item.version }); await refresh(); }
-            catch (error) { report(error.message); }
-            finally { remove.disabled = false; }
-          }, "ie-danger");
-          row.append(button("编辑问题", () => questionDialog(root, meeting, item, item.order, refresh, alive)), remove);
-        }
-        list.append(entry);
-      }
-    } catch (error) { if (alive()) report(error.message); }
+      render();
+      if (focusId) (visibleRows.get(focusId)?.toggle ?? filters.firstElementChild)?.focus({ preventScroll: true });
+    } catch (error) { if (alive() && revision === turn) report(error.message); }
   }
-  refresh();
+  void refresh();
 }
 
 function meetingDetail(root, context, alive) {
@@ -351,13 +478,13 @@ function meetingDetail(root, context, alive) {
   addFact(review, "总结", m.summary);
   for (const [key, title] of Object.entries(noteFields)) addFact(review, title, asLines(m[key]));
   notes.append(review.children.length ? review : element("p", "ie-muted", "尚未填写小结。"));
-  questionsSection(root, m, readOnly, alive);
+  questionsSection(root, m, readOnly, context.questionView, alive);
   void mountTranscriptView(root, { meeting: m, readOnly, alive, onSaved });
   void mountReviewView(root, { meeting: m, record, readOnly, alive, onSaved });
 }
 
 export function mountInterviewEditor(container, options) {
-  const context = { records: [], readOnly: false, ...options };
+  const context = { records: [], readOnly: false, questionView: { filter: "", expanded: new Set() }, ...options };
   const root = element("div", "interview-editor");
   container.replaceChildren(root);
   const alive = () => container.firstElementChild === root && root.isConnected;
