@@ -5,12 +5,14 @@ import { roundLabels, statusLabels, outcomeLabels, roundTitle } from "./labels.j
 import { visibleMeetings, meetingHref, meetingRow } from "./listView.js";
 import { setupHistoryImport } from "./historyImport.js";
 import { mountInterviewEditor } from "./editor.js";
+import { REVIEW_SETTINGS_KEY } from "./reviewService.js";
 
 const el = id => document.getElementById(id);
 let items = [], recordsById = new Map(), readOnly = true, loaded = false;
 let status = "", generation = 0, timer, refreshAfterDialog = false;
 const tabs = new Map();
 const advancedIds = ["applicationType", "roundFilter", "outcomeFilter", "dateFrom", "dateTo"];
+const detailStorageKeys = ["interviewQuestions", "interviewTranscripts", "interviewReviewRuns", REVIEW_SETTINGS_KEY];
 function tell(message = "", error = false) {
   const notice = el("notice");
   notice.textContent = message; notice.hidden = !message; notice.dataset.error = error;
@@ -69,6 +71,7 @@ async function showRoute() {
   const detail = Boolean(id || action === "new");
   el("listView").hidden = detail; el("editorView").hidden = !detail;
   // Detach the previous editor before asynchronous reads so stale callbacks cannot navigate.
+  el("editorView").firstElementChild?.dispatchEvent(new Event("interviewviewclose"));
   el("editorView").replaceChildren();
   try {
     const [records, result] = await Promise.all([getRecords(), id ? listInterviews({ id }) : listInterviewIndex()]);
@@ -151,10 +154,10 @@ el("editorView").addEventListener("close", () => {
   if (refreshAfterDialog) scheduleRefresh();
 }, true);
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || ![STORAGE_KEY, "interviews", "interviewsSchemaVersion", "interviewQuestions", "interviewTranscripts"].some(key => key in changes)) return;
+  if (area !== "local" || ![STORAGE_KEY, "interviews", "interviewsSchemaVersion", ...detailStorageKeys].some(key => key in changes)) return;
   const params = new URLSearchParams(location.search);
   if (params.get("action") === "new" || params.get("action") === "edit") return;
-  const detailOnly = Object.keys(changes).every(key => key === "interviewQuestions" || key === "interviewTranscripts");
+  const detailOnly = Object.keys(changes).every(key => detailStorageKeys.includes(key));
   if (el("editorView").querySelector("dialog[open]")) {
     refreshAfterDialog ||= !detailOnly;
     return;

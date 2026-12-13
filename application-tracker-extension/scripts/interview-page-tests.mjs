@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +15,7 @@ const artifacts = process.env.INTERVIEW_TEST_ARTIFACTS || await mkdtemp(path.joi
 const temp = await mkdtemp(path.join(tmpdir(), "application-interview-ui-"));
 const extension = path.join(temp, "extension");
 let context;
+let reviewServer;
 let passed = 0;
 
 async function check(name, fn) {
@@ -67,6 +69,10 @@ try {
   for (const name of ["src", "manifest.json", "vendor"]) {
     await cp(path.join(root, name), path.join(extension, name), { recursive: true });
   }
+  const manifestPath = path.join(extension, "manifest.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  manifest.host_permissions.push("http://127.0.0.1/*");
+  await writeFile(manifestPath, JSON.stringify(manifest));
   const defaultChannel = process.platform === "win32" ? "chrome" : "chromium";
   const browserChoice = process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : { channel: defaultChannel };
   const args = ["--enable-unsafe-extension-debugging"];
@@ -451,6 +457,152 @@ try {
     assert.deepEqual(outbound, []);
   });
 
+  const reviewOutput = {
+    questions: [{ order: 1, question: "你会怎样核对报表？", category: "technical", answerSummary: "先核对数据来源。",
+      rating: "solid", reason: "说明了步骤", betterPoints: ["补充验证方法"], lineRange: [1, 2], uncertain: false }],
+    overall: { strengths: ["步骤清楚"], improvements: [], nextSteps: ["准备一个案例"] }
+  };
+  const requests = [];
+  let responseMode = "valid";
+  reviewServer = createServer(async (request, response) => {
+    if (request.method !== "POST" || request.url !== "/v1/chat/completions") { response.writeHead(404).end(); return; }
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const payload = JSON.parse(Buffer.concat(chunks));
+    const complete = () => response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+      choices: [{ message: { content: responseMode === "invalid" ? "{ invalid" : JSON.stringify(reviewOutput) } }]
+    }));
+    requests.push({ payload, authorization: request.headers.authorization, complete });
+    if (responseMode !== "hold") complete();
+  });
+  await new Promise((resolve, reject) => {
+    reviewServer.once("error", reject);
+    reviewServer.listen(0, "127.0.0.1", resolve);
+  });
+  const endpoint = `http://127.0.0.1:${reviewServer.address().port}/v1`;
+  const reviewMeeting = await mutate(recordsPage, "interview.create", { draft: { recordId: race.id, round: "third", language: "zh" } });
+  await mutate(recordsPage, "transcript.import", { interviewId: reviewMeeting.id, baseVersion: 1,
+    expectedTranscriptVersion: null, questionIds: [], transcript: { source: "tingwu", fileName: "private-fixture.docx", fileFormat: "docx",
+      speakerMap: { "测试考官姓名": "interviewer", "测试候选姓名": "me" },
+      lines: [{ n: 1, speaker: "测试考官姓名", startMs: 0, endMs: 700, text: "你会怎样核对报表？" },
+        { n: 2, speaker: "测试候选姓名", startMs: 900, endMs: 1000, text: "我会先核对数据来源。" }],
+      guide: { keywords: [], fullSummary: "不应出现在发送内容里的导读", chapters: [], speakerSummaries: [], qaReview: [] } } });
+  await page.goto(interviewsUrl + "?interviewId=" + reviewMeeting.id);
+  const action = name => page.getByRole("button", { name, exact: true });
+  const reviewDialog = page.getByRole("dialog");
+  const reviewButton = name => reviewDialog.getByRole("button", { name, exact: true });
+  const reviewContext = () => mutate(recordsPage, "review.getContext", { interviewId: reviewMeeting.id });
+  const prepareReview = async ({ jd } = {}) => {
+    await action("生成 AI 复盘").click();
+    if (jd) {
+      await reviewDialog.getByRole("checkbox", { name: "附上 JD 摘要" }).check();
+      await reviewDialog.getByLabel("发送的 JD 摘要").fill(jd);
+    }
+    await reviewButton("预览发送内容").click();
+    await reviewButton("确认发送").waitFor();
+  };
+  const waitForRequest = async count => {
+    for (let attempt = 0; requests.length < count && attempt < 100; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    assert.equal(requests.length, count);
+  };
+
+  await check("review settings are independent and network starts only after exact send preview confirmation", async () => {
+    await action("复盘 AI 设置").waitFor();
+    assert.equal(await action("生成 AI 复盘").isDisabled(), true);
+    await action("复盘 AI 设置").click();
+    await reviewDialog.getByRole("checkbox", { name: "启用 AI 面试复盘" }).check();
+    await reviewDialog.getByLabel("Base URL").fill(endpoint);
+    await reviewDialog.getByLabel("模型").fill("synthetic-review");
+    await reviewDialog.getByLabel("API Key").fill("fixture-local-key");
+    await reviewButton("保存设置").click();
+    await reviewDialog.waitFor({ state: "hidden" });
+    await prepareReview({ jd: "本人确认的虚构 JD 摘要" });
+    const preview = await reviewDialog.locator(".review-preview > pre").textContent();
+    assert.equal(requests.length, 0);
+    assert.match(preview, /【1】面试官: 你会怎样核对报表？/);
+    assert.match(preview, /本人确认的虚构 JD 摘要/);
+    for (const withheld of ["private-fixture", "测试考官姓名", "测试候选姓名", "不应出现在发送内容里的导读", "fixture-local-key"]) {
+      assert.equal(preview.includes(withheld), false);
+    }
+    await reviewButton("确认发送").click();
+    await reviewDialog.getByRole("heading", { name: "复盘预览", exact: true }).waitFor();
+    assert.deepEqual(requests.map(item => [item.payload.messages[1].content, item.authorization]), [[preview, "Bearer fixture-local-key"]]);
+    assert.equal((await readData(page)).questions.some(item => item.interviewId === reviewMeeting.id), false);
+    assert.equal(await reviewDialog.getByRole("checkbox", { name: "写入问题 1" }).isChecked(), false);
+    assert.equal(await reviewDialog.getByRole("checkbox", { name: "写入复盘小结" }).isChecked(), false);
+    assert.equal(await reviewButton("写入所选内容").isDisabled(), true);
+  });
+  await check("edited selections and independently confirmed overall notes save together and undo safely", async () => {
+    await reviewDialog.getByRole("checkbox", { name: "写入问题 1" }).check();
+    await reviewDialog.getByLabel("我的回答要点").fill("本人修订的回答要点");
+    await reviewDialog.getByRole("checkbox", { name: "写入复盘小结" }).check();
+    await reviewDialog.screenshot({ path: path.join(artifacts, "ai-review-preview.png"), animations: "disabled" });
+    await reviewButton("写入所选内容").click();
+    await reviewDialog.waitFor({ state: "hidden" });
+    const saved = await readData(page);
+    const added = saved.questions.find(item => item.interviewId === reviewMeeting.id);
+    assert.deepEqual([added.answerSummary, added.source, added.lineRange], ["本人修订的回答要点", "ai", [1, 2]]);
+    assert.ok(added.editedFields.includes("answerSummary"));
+    assert.deepEqual(saved.meetings.find(item => item.id === reviewMeeting.id).strengths, reviewOutput.overall.strengths);
+    await action("撤销上次复盘写入").waitFor();
+    const later = await mutate(recordsPage, "question.create", { draft: { interviewId: reviewMeeting.id, text: "之后补记的题" } });
+    page.once("dialog", dialog => dialog.accept());
+    await action("撤销上次复盘写入").click();
+    await page.getByText("已撤销上次复盘写入。", { exact: true }).waitFor();
+    const undone = await readData(page);
+    assert.deepEqual(undone.questions.filter(item => item.interviewId === reviewMeeting.id).map(item => item.id), [later.id]);
+    assert.deepEqual(undone.meetings.find(item => item.id === reviewMeeting.id).strengths, []);
+  });
+  await check("a late review remains visible without writing after a concurrent manual edit", async () => {
+    responseMode = "hold";
+    await prepareReview();
+    await reviewButton("确认发送").click();
+    await waitForRequest(2);
+    const meetingState = (await readData(page)).meetings.find(item => item.id === reviewMeeting.id);
+    await mutate(recordsPage, "interview.patch", { id: reviewMeeting.id, baseVersion: meetingState.version, changes: { summary: "另一页面的修改" } });
+    requests[1].complete();
+    await reviewDialog.getByRole("heading", { name: "复盘预览", exact: true }).waitFor();
+    await reviewDialog.getByText(/发送后面试或问题已变化/).waitFor();
+    assert.equal(await reviewButton("写入所选内容").count(), 0);
+    assert.equal((await reviewContext()).stale, true);
+    await reviewButton("关闭预览").click();
+    await reviewDialog.waitFor({ state: "hidden" });
+  });
+  await check("stopping a review and malformed provider JSON cannot change the interview", async () => {
+    await prepareReview();
+    await reviewButton("确认发送").click();
+    await waitForRequest(3);
+    await reviewButton("停止生成").click();
+    await reviewDialog.getByText("已停止生成。", { exact: true }).waitFor();
+    assert.equal((await reviewContext()).latestRun.status, "cancelled");
+    await reviewButton("取消").click();
+    responseMode = "invalid";
+    await prepareReview();
+    await reviewButton("确认发送").click();
+    await reviewDialog.getByRole("alert").filter({ hasText: /JSON/ }).waitFor();
+    assert.equal((await reviewContext()).latestRun.status, "failed");
+    assert.equal((await readData(page)).questions.filter(item => item.interviewId === reviewMeeting.id).length, 1);
+    assert.ok(outbound.every(origin => origin === new URL(endpoint).origin));
+  });
+  await check("leaving a review through browser Back cancels the pending request", async () => {
+    await reviewButton("取消").click();
+    await page.goto(interviewsUrl);
+    await page.getByRole("link", { name: "三面", exact: true }).click();
+    await page.waitForURL(url => url.searchParams.get("interviewId") === reviewMeeting.id);
+    responseMode = "hold";
+    await prepareReview();
+    await reviewButton("确认发送").click();
+    await waitForRequest(5);
+    await page.goBack();
+    await page.getByRole("heading", { name: "面试", exact: true }).waitFor();
+    for (let attempt = 0; (await reviewContext()).latestRun.status === "running" && attempt < 100; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    assert.equal((await reviewContext()).latestRun.status, "cancelled");
+  });
+
   assert.deepEqual(errors, []);
   console.log(`Interview page end-to-end cases passed: ${passed} (Chrome ${context.browser().version()}, disposable profile)`);
 } catch (error) {
@@ -465,6 +617,10 @@ try {
   throw error;
 } finally {
   if (context) await context.close();
+  if (reviewServer?.listening) {
+    reviewServer.closeAllConnections();
+    await new Promise(resolve => reviewServer.close(resolve));
+  }
   if (path.dirname(path.resolve(temp)) === path.resolve(tmpdir()) && path.basename(temp).startsWith("application-interview-ui-")) {
     await rm(temp, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
   }

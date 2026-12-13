@@ -232,15 +232,30 @@ const reviewFields = fieldsOf({
   sentAt: instant, finishedAt: nullable(instant), output: nullable(reviewOutput), acceptedIds: listOf(nonempty), error: nullable(string)
 });
 
+function checkReviewLineCount(output, lineCount) {
+  if (lineCount === undefined || output === null) return;
+  nonnegative(lineCount, "转写行数");
+  if (output.questions.some(item => item.lineRange[1] > lineCount)) invalid("复盘.lineRange", "行号超出转写范围");
+}
+
+export function validateReviewOutput(value, { lineCount } = {}) {
+  reviewOutput(value, "复盘结果");
+  const orders = new Set();
+  for (const question of value.questions) {
+    positive(question.order, "复盘结果.order");
+    if (orders.has(question.order)) invalid("复盘结果.order", "问题序号重复");
+    orders.add(question.order);
+  }
+  checkReviewLineCount(value, lineCount);
+  return structuredClone(value);
+}
+
 export function validateReviewRun(value, { lineCount } = {}) {
   reviewFields(value, "复盘");
   if ((value.status === "running") !== (value.finishedAt === null)) invalid("复盘.finishedAt", "结束时间与执行状态不符");
   if (value.finishedAt !== null && Date.parse(value.finishedAt) < Date.parse(value.sentAt)) invalid("复盘.finishedAt", "结束时间早于发送时间");
   if ((value.status === "succeeded") !== (value.output !== null)) invalid("复盘.output", "成功的复盘需要校验后的结果");
   if (value.status !== "succeeded" && value.acceptedIds.length) invalid("复盘.acceptedIds", "仅能采纳成功复盘的结果");
-  if (lineCount !== undefined && value.output) {
-    nonnegative(lineCount, "转写行数");
-    if (value.output.questions.some((item) => item.lineRange[1] > lineCount)) invalid("复盘.lineRange", "行号超出转写范围");
-  }
+  checkReviewLineCount(value.output, lineCount);
   return structuredClone(value);
 }

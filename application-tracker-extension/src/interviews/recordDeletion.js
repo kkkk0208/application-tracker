@@ -2,6 +2,7 @@ import { STORAGE_KEY } from "../constants.js";
 import { versionOf } from "../assistant/planner.js";
 import { INTERVIEWS_SCHEMA_VERSION, assertInterviewSchemaWritable } from "./state.js";
 import { detachInterviewLinks, relatedKeys, removeInterviewLinks } from "./storage.js";
+import { removeReviewLocalData } from "./reviewState.js";
 
 function rows(data, key) {
   if (!Object.hasOwn(data, key)) return [];
@@ -51,7 +52,7 @@ export async function handleRecordDeletion(storage, mutation) {
   let updates = {};
   if (linked.length) {
     if (mutation.mode === "detach") updates = detachInterviewLinks(state, interviewIds);
-    else if (mutation.mode === "cascade") updates = removeInterviewLinks(state, interviewIds);
+    else if (mutation.mode === "cascade") updates = { ...removeInterviewLinks(state, interviewIds), ...await removeReviewLocalData(storage, interviewIds) };
     else throw new Error("请选择保留或一起删除关联面试");
   }
   await storage.set({ [STORAGE_KEY]: records.filter((item) => !ids.has(item.id)), ...updates });

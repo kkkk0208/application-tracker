@@ -3,6 +3,7 @@ import { getRecords, saveExistingRecord } from "../storage.js";
 import { requestStorageMutation } from "../storageClient.js";
 import { listQuestions } from "./storage.js";
 import { mountTranscriptView } from "./transcriptView.js";
+import { mountReviewView } from "./reviewView.js";
 import { formatLabels, languageLabels, outcomeLabels, roundLabels, roundTitle, statusLabels } from "./labels.js";
 
 const categories = { self_intro: "自我介绍", motivation: "求职动机", resume: "简历经历", behavioral: "行为题", technical: "专业题", case: "案例题", english: "英语题", reverse: "反问", other: "其他" };
@@ -352,6 +353,7 @@ function meetingDetail(root, context, alive) {
   notes.append(review.children.length ? review : element("p", "ie-muted", "尚未填写小结。"));
   questionsSection(root, m, readOnly, alive);
   void mountTranscriptView(root, { meeting: m, readOnly, alive, onSaved });
+  void mountReviewView(root, { meeting: m, record, readOnly, alive, onSaved });
 }
 
 export function mountInterviewEditor(container, options) {

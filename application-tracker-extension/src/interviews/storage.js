@@ -2,6 +2,7 @@ import { STORAGE_KEY } from "../constants.js";
 import { requestStorageMutation } from "../storageClient.js";
 import { createInterview, createQuestion, validateInterview, validateQuestion, INTERVIEW_ROUNDS } from "./model.js";
 import { INTERVIEWS_SCHEMA_VERSION, UPGRADE_MESSAGE, readInterviewState } from "./state.js";
+import { removeReviewLocalData } from "./reviewState.js";
 
 export const relatedKeys = ["interviews", "interviewQuestions", "interviewTranscripts", "interviewReviewRuns"];
 const metadata = ["id", "version", "createdAt", "updatedAt", "source"];
@@ -172,7 +173,7 @@ async function deleteInterviews(storage, mutation) {
   const targets = single ? [findEntity(state.interviews, mutation.id)] : state.interviews.filter((item) => item.recordId === mutation.recordId);
   if (single && Object.hasOwn(mutation, "baseVersion")) checkVersion(targets[0], mutation.baseVersion);
   const ids = new Set(targets.map((item) => item.id));
-  if (ids.size) await storage.set(removeInterviewLinks(state, ids));
+  if (ids.size) await storage.set({ ...removeInterviewLinks(state, ids), ...await removeReviewLocalData(storage, ids) });
   return ids.size;
 }
 

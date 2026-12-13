@@ -4,6 +4,7 @@ import { versionOf } from "../assistant/planner.js";
 import { createQuestion, validateInterview, validateTranscript } from "./model.js";
 import { INTERVIEWS_SCHEMA_VERSION, UPGRADE_MESSAGE, readInterviewState } from "./state.js";
 import { countTranscriptCharacters, getTranscriptCandidates, transcriptQuestionKey } from "./transcriptQuestions.js";
+import { removeReviewLocalData } from "./reviewState.js";
 
 const transcriptFields = ["source", "fileName", "fileFormat", "lines", "speakerMap", "guide"];
 const scheduleFields = ["date", "time", "durationMin"];
@@ -87,6 +88,7 @@ export async function handleTranscriptMutation(storage, mutation) {
     if (transcript) {
       const remaining = related.interviewReviewRuns.filter(run => run.transcriptId !== transcript.id);
       if (remaining.length !== related.interviewReviewRuns.length) write.interviewReviewRuns = remaining;
+      Object.assign(write, await removeReviewLocalData(storage, new Set([interviewId])));
     }
   }
   await storage.set(write);

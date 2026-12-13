@@ -1,0 +1,37 @@
+.review-card, .review-content, .review-form, .review-result { display: grid; gap: 14px }
+.review-card > header .ie-section-title, .review-dialog .ie-section-title { margin: 0 }
+.review-dialog { width: min(820px, calc(100vw - 28px)); overflow-wrap: anywhere }
+.review-dialog .review-content { margin-top: 15px }
+.review-dialog :is(input, select, textarea) { min-width: 0; max-width: 100% }
+.review-dialog textarea { resize: vertical }
+.review-settings-grid, .review-item-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+.review-wide { grid-column: 1 / -1 }
+.review-check { display: flex; align-items: flex-start; gap: 9px; min-width: 0 }
+.review-check input { flex-shrink: 0; margin: 3px 0 0 }
+.review-preview, .review-item {
+  background: #f7faf7; border: 1px solid var(--line); border-radius: 8px; padding: 13px;
+}
+.review-preview h3, .review-item h3 { margin: 0 0 8px; font-size: 16px }
+.review-preview pre {
+  margin: 8px 0 0; max-height: 39vh; overflow: auto; white-space: pre-wrap; line-height: 1.5;
+  font: inherit; font-size: 13px; background: #fff; padding: 10px;
+}
+.review-preview details { margin-top: 11px }
+.review-preview summary, .review-item summary { color: var(--green); cursor: pointer }
+.review-preview .ie-muted { margin-top: 7px }
+.review-item .review-check { font-weight: 650 }
+.review-item-fields { margin-top: 12px }
+.review-citation { color: var(--muted); font-size: 13px; margin-top: 7px }
+.review-result { border: 0; margin: 0; min-width: 0; padding: 0 }
+.review-item dd, .review-evidence-text { white-space: pre-wrap }
+.review-evidence { padding-top: 6px; font-size: 13px }
+.review-evidence-text { margin: 6px 0 0; padding: 8px; background: white }
+.review-uncertain { color: #785020; font-weight: 650 }
+.review-actions {
+  position: sticky; bottom: 0; background: white; border-top: 1px solid var(--line); padding-block: 11px 4px;
+}
+.review-dialog [role=alert] { margin: 0 }
+@media (max-width: 580px) {
+  .review-dialog { padding: 15px }
+  .review-settings-grid, .review-item-fields { grid-template-columns: 1fr }
+}
