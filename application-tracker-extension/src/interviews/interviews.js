@@ -151,14 +151,14 @@ el("editorView").addEventListener("close", () => {
   if (refreshAfterDialog) scheduleRefresh();
 }, true);
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || ![STORAGE_KEY, "interviews", "interviewsSchemaVersion", "interviewQuestions"].some(key => key in changes)) return;
+  if (area !== "local" || ![STORAGE_KEY, "interviews", "interviewsSchemaVersion", "interviewQuestions", "interviewTranscripts"].some(key => key in changes)) return;
   const params = new URLSearchParams(location.search);
   if (params.get("action") === "new" || params.get("action") === "edit") return;
-  const questionOnly = Object.keys(changes).every(key => key === "interviewQuestions");
+  const detailOnly = Object.keys(changes).every(key => key === "interviewQuestions" || key === "interviewTranscripts");
   if (el("editorView").querySelector("dialog[open]")) {
-    refreshAfterDialog ||= !questionOnly;
+    refreshAfterDialog ||= !detailOnly;
     return;
   }
-  if (params.has("interviewId") || !questionOnly) scheduleRefresh();
+  if (params.has("interviewId") || !detailOnly) scheduleRefresh();
 });
 void showRoute();

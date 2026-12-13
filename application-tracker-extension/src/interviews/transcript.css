@@ -1,0 +1,32 @@
+.transcript-card, .transcript-flow { display: grid; gap: 13px }
+.transcript-card > header .ie-section-title { margin: 0 }
+.transcript-dialog { width: min(790px, calc(100vw - 28px)); overflow-wrap: anywhere }
+.transcript-dialog textarea { resize: vertical }
+.transcript-dialog select, .transcript-dialog input[type=file] { max-width: 100% }
+.transcript-dialog input[type=file] { min-width: 0 }
+.transcript-dialog .ie-error { margin: 0 }
+.transcript-subtitle { font-size: 16px }
+.transcript-flow { margin: 0; padding: 0; border: 0; min-width: 0 }
+.transcript-flow .ie-field:has(select) { max-width: 25rem }
+.transcript-flow section > .transcript-subtitle { margin-bottom: 3px }
+.transcript-flow:disabled { opacity: .8 }
+.transcript-actions { position: sticky; bottom: 0; background: #fff; padding-block: 10px 4px; border-top: 1px solid var(--line) }
+.transcript-check { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere }
+.transcript-check input { flex-shrink: 0; margin: 4px 0 0 }
+.transcript-candidates { display: grid; gap: 8px }
+.transcript-guide { border: 1px solid var(--line); border-radius: 8px; padding: 12px }
+.transcript-guide summary { color: var(--green); font-weight: 650; cursor: pointer }
+.transcript-guide .transcript-subtitle { margin-top: 12px }
+.transcript-guide .ie-muted { margin-top: 12px }
+.transcript-guide-list { display: grid; gap: 11px; padding-inline-start: 18px }
+.transcript-lines { display: grid; gap: 8px }
+.transcript-lines ol { margin: 0; padding-inline-start: 36px; list-style: decimal }
+.transcript-lines li { padding: 9px 4px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.transcript-lines li:last-child { border-bottom: 0 }
+.transcript-lines > button { justify-self: start }
+.transcript-speaker { font-size: 13px; color: var(--muted) }
+.transcript-text { white-space: pre-wrap; line-height: 1.5; margin-block: 2px }
+@media (max-width: 430px) {
+  .transcript-dialog { padding: 16px }
+  .transcript-lines ol { padding-inline-start: 22px }
+}

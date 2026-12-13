@@ -11,6 +11,7 @@ import { INTERVIEW_KEYS } from "./interviews/state.js";
 import { applyInterviewMutation } from "./interviews/storage.js";
 import { handleRecordDeletion } from "./interviews/recordDeletion.js";
 import { handleInterviewImport, syncRecordInterview } from "./interviews/sync.js";
+import { handleTranscriptMutation } from "./interviews/transcriptStorage.js";
 export { MUTATION_MESSAGE } from "./storageClient.js";
 
 const backupKeys = [STORAGE_KEY, PROFILE_STORAGE_KEY, MEMORY_KEY, QUESTION_MEMORY_STORAGE_KEY, LEGACY_MEMORY_BACKUP_KEY, ...INTERVIEW_KEYS];
@@ -83,6 +84,7 @@ export function createMutationQueue(storage) {
 async function applyMutation(storage, mutation) {
   if (!mutation || typeof mutation.operation !== "string") throw new Error("无效的数据操作");
   const { operation } = mutation;
+  if (operation.startsWith("transcript.")) return handleTranscriptMutation(storage, mutation);
   if (operation === "interviews.importFromRecords" || operation === "interviews.importCandidates") {
     return handleInterviewImport(storage, mutation);
   }

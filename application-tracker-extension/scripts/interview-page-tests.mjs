@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { tingwuFixtureDocx } from "../test/fixtures/tingwuFixtures.js";
 
 const require = createRequire(import.meta.url);
 let playwright;
@@ -355,6 +356,99 @@ try {
     assert.equal(current.questions.some(item => item.id === child.id), false);
     assert.equal(current.log[past.id + ":first"].interviewId, old.id);
     assert.ok(current.meetings.some(item => item.id === meeting.id && item.recordId === null));
+  });
+
+  const outbound = [];
+  context.on("request", request => {
+    if (/^https?:/.test(request.url())) outbound.push(new URL(request.url()).origin);
+  });
+  const transcriptMeeting = await mutate(recordsPage, "interview.create", { draft: { round: "other", roundLabel: "转写验收" } });
+  await page.goto(interviewsUrl + "?interviewId=" + transcriptMeeting.id);
+  const getTranscript = () => mutate(page, "transcript.get", { interviewId: transcriptMeeting.id });
+  const openImport = async name => {
+    await page.getByRole("button", { name, exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    return dialog;
+  };
+  const docxInput = (name, paragraphs) => ({
+    name, mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: Buffer.from(tingwuFixtureDocx(paragraphs))
+  });
+  let transcriptDialog;
+  await check("Tingwu original and guide preview locally with speaker roles and unselected suggestions", async () => {
+    transcriptDialog = await openImport("导入转写");
+    await transcriptDialog.locator("#transcriptMainFile").setInputFiles(docxInput("fixture-original.docx", [
+      "虚构面试文字记录", "2027年02月15日 09:10", "发言人1   00:00", "你会怎么整理？请给出一个例子。",
+      "发言人2   00:55", "我会先核对目标，再梳理两种方案。", "发言人1   23:44", "谢谢。"
+    ]));
+    await transcriptDialog.locator("#transcriptGuideFile").setInputFiles(docxInput("fixture-guide.docx", [
+      "虚构面试导读", "2027年02月16日 11:30", "关键词", "核对, 记录", "全文摘要", "这是虚构面试的导读。",
+      "章节速览", "00:00 分析", "调研过程", "发言总结", "发言人1", "询问计划", "问答回顾",
+      "发言人1 问：请描述你的复盘", "发言人2 答：面试后整理要点"
+    ]));
+    await transcriptDialog.getByRole("button", { name: "预览转写", exact: true }).click();
+    await transcriptDialog.getByText("你会怎么整理？请给出一个例子。", { exact: true }).waitFor();
+    assert.equal(await transcriptDialog.getByRole("checkbox", { name: /使用建议日期与时间/ }).isChecked(), false);
+    assert.equal(await transcriptDialog.getByRole("checkbox", { name: /使用建议时长/ }).isChecked(), false);
+    assert.equal((await getTranscript()).transcript, null);
+  });
+  await check("confirming Tingwu speakers writes only selected questions and schedule suggestions", async () => {
+    await transcriptDialog.getByLabel("发言人1", { exact: true }).selectOption("interviewer");
+    await transcriptDialog.getByLabel("发言人2", { exact: true }).selectOption("me");
+    await transcriptDialog.getByRole("checkbox", { name: /使用建议日期与时间/ }).check();
+    await transcriptDialog.getByRole("checkbox", { name: /使用建议时长/ }).check();
+    await transcriptDialog.getByRole("checkbox", { name: /你会怎么整理？/ }).check();
+    await takeScreenshot(page, "transcript-preview.png");
+    await transcriptDialog.getByRole("button", { name: "保存转写", exact: true }).click();
+    await transcriptDialog.waitFor({ state: "hidden" });
+    const { transcript } = await getTranscript();
+    assert.deepEqual(transcript.speakerMap, { "发言人1": "interviewer", "发言人2": "me" });
+    assert.equal(transcript.source, "tingwu");
+    assert.equal(transcript.lines.length, 3);
+    assert.equal(transcript.guide.qaReview[0].question, "请描述你的复盘");
+    const data = await readData(page);
+    const saved = data.meetings.find(item => item.id === transcriptMeeting.id);
+    assert.deepEqual([saved.date, saved.time, saved.durationMin], ["2027-02-15", "09:10", 24]);
+    assert.deepEqual(data.questions.filter(item => item.interviewId === saved.id).map(item => [item.text, item.lineRange]),
+      [["你会怎么整理？", [1, 1]]]);
+  });
+  await check("CapsWriter file replacement requires confirmation and preserves prior question text", async () => {
+    const prior = (await getTranscript()).transcript;
+    transcriptDialog = await openImport("重新导入转写");
+    await transcriptDialog.locator("#transcriptMainFile").setInputFiles({
+      name: "capswriter-fixture.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ timestamps: [0.25, 0.45, 1.2], tokens: ["先", "梳理", "数据。"] }))
+    });
+    await transcriptDialog.getByRole("button", { name: "预览转写", exact: true }).click();
+    await transcriptDialog.getByText("先梳理数据。", { exact: true }).waitFor();
+    assert.equal(await transcriptDialog.getByRole("button", { name: "保存转写", exact: true }).isDisabled(), true);
+    assert.deepEqual((await getTranscript()).transcript, prior);
+    await transcriptDialog.getByRole("checkbox", { name: /确认替换已保存的转写/ }).check();
+    await transcriptDialog.getByRole("button", { name: "保存转写", exact: true }).click();
+    await transcriptDialog.waitFor({ state: "hidden" });
+    const { transcript } = await getTranscript();
+    assert.equal(transcript.source, "capswriter");
+    assert.deepEqual(transcript.lines[0], { n: 1, speaker: null, startMs: 250, endMs: null, text: "先梳理数据。" });
+    const saved = (await readData(page)).questions.find(item => item.interviewId === transcriptMeeting.id);
+    assert.deepEqual([saved.text, saved.lineRange], ["你会怎么整理？", null]);
+  });
+  await check("pasted text stays local and the transcript can be deleted without deleting questions", async () => {
+    transcriptDialog = await openImport("重新导入转写");
+    await transcriptDialog.getByLabel("导入方式").selectOption("paste");
+    await transcriptDialog.getByLabel("粘贴转写文本", { exact: true }).fill("这是粘贴的虚构转写\u200B。\n下一段。");
+    await transcriptDialog.getByRole("button", { name: "预览转写", exact: true }).click();
+    await transcriptDialog.getByText("这是粘贴的虚构转写。", { exact: true }).waitFor();
+    await transcriptDialog.getByRole("checkbox", { name: /确认替换已保存的转写/ }).check();
+    await transcriptDialog.getByRole("button", { name: "保存转写", exact: true }).click();
+    await transcriptDialog.waitFor({ state: "hidden" });
+    assert.equal((await getTranscript()).transcript.source, "paste");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "删除转写", exact: true }).click();
+    await page.getByRole("button", { name: "导入转写", exact: true }).waitFor();
+    assert.equal((await getTranscript()).transcript, null);
+    assert.equal((await readData(page)).questions.filter(item => item.interviewId === transcriptMeeting.id).length, 1);
+    assert.deepEqual(outbound, []);
   });
 
   assert.deepEqual(errors, []);
