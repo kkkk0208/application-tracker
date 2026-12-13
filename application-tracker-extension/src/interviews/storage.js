@@ -82,6 +82,40 @@ function listItems(state, key, filters, exactFields) {
   return { items, ...status };
 }
 
+function interviewIndex(state) {
+  const result = listItems(state, "interviews", {}, []);
+  const fields = ["id", "recordId", "round", "roundLabel", "roundSeq", "date", "time", "timezone", "format",
+    "status", "outcome", "createdAt", "updatedAt", "version"];
+  // Keep private notes and original answers on the detail pages.
+  result.items = result.items.filter(item => typeof item.id === "string" && item.id.trim())
+    .map(item => Object.fromEntries(fields.map(key => [key, item[key]])));
+  return result;
+}
+
+const hasText = value => typeof value === "string" && Boolean(value.trim());
+const hasPoints = value => Array.isArray(value) && value.some(hasText);
+
+function overviewIndex(state) {
+  const result = interviewIndex(state);
+  const completed = new Set(result.items.filter(meeting => meeting.status === "done").map(meeting => meeting.id));
+  const reviewed = new Set();
+  // Use material still saved on the interview. A generated preview, raw
+  // transcript, or unannotated question alone does not complete the review.
+  for (const meeting of state.interviews ?? []) {
+    if (meeting && completed.has(meeting.id) && (
+      Number.isInteger(meeting.selfRating) || hasText(meeting.summary) ||
+      [meeting.strengths, meeting.improvements, meeting.nextSteps].some(hasPoints)
+    )) reviewed.add(meeting.id);
+  }
+  const questions = Array.isArray(state.interviewQuestions) ? state.interviewQuestions : [];
+  for (const question of questions) {
+    if (question && completed.has(question.interviewId) && (
+      hasText(question.rating) || hasText(question.answerSummary) || hasText(question.reason) || hasPoints(question.betterPoints)
+    )) reviewed.add(question.interviewId);
+  }
+  return { ...result, reviewedIds: [...reviewed] };
+}
+
 async function createManualInterview(storage, draft) {
   fieldsObject(draft);
   if (Object.hasOwn(draft, "source") && draft.source !== "manual") throw new Error("自动和导入面试请使用对应的同步操作");
@@ -188,16 +222,10 @@ export async function applyInterviewMutation(storage, mutation) {
     case "question.patch":
     case "question.delete": return changeQuestion(storage, mutation);
     case "interviews.info": return listStatus(await readInterviewState(storage, { keys: [] }));
-    case "interviews.index": {
-      const state = await readInterviewState(storage, { keys: ["interviews"] });
-      const summary = listItems(state, "interviews", {}, []);
-      const fields = ["id", "recordId", "round", "roundLabel", "roundSeq", "date", "time", "timezone", "format",
-        "status", "outcome", "createdAt", "updatedAt", "version"];
-      // Records and board cards need dates and labels, never the interview notes.
-      summary.items = summary.items.filter(item => typeof item.id === "string" && item.id.trim())
-        .map(item => Object.fromEntries(fields.map(key => [key, item[key]])));
-      return summary;
-    }
+    case "interviews.index":
+      return interviewIndex(await readInterviewState(storage, { keys: ["interviews"] }));
+    case "interviews.overview":
+      return overviewIndex(await readInterviewState(storage, { keys: ["interviews", "interviewQuestions"] }));
     case "interviews.list": {
       const state = await readInterviewState(storage, { keys: ["interviews"] });
       return listItems(state, "interviews", mutation.filters, ["id", "recordId", "round", "status", "outcome", "format", "language", "source"]);
@@ -217,6 +245,7 @@ export async function applyInterviewMutation(storage, mutation) {
 
 export const listInterviews = (filters = {}) => requestStorageMutation({ operation: "interviews.list", filters });
 export const listInterviewIndex = () => requestStorageMutation({ operation: "interviews.index" });
+export const listInterviewOverview = () => requestStorageMutation({ operation: "interviews.overview" });
 export const listInterviewsByRecord = (recordId) => listInterviews({ recordId });
 export const listQuestions = (filters = {}) => requestStorageMutation({ operation: "questions.list", filters });
 export const nextRoundSeq = (recordId, round) => requestStorageMutation({ operation: "interviews.nextRoundSeq", recordId, round });

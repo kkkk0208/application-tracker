@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="editor.css">
   <link rel="stylesheet" href="transcript.css">
   <link rel="stylesheet" href="review.css">
+  <link rel="stylesheet" href="overview.css">
+  <link rel="stylesheet" href="questionBank.css">
 </head>
 <body>
   <header class="app-header"><div class="app-bar">
@@ -17,11 +19,18 @@
   <main class="shell">
     <p id="notice" role="status" hidden></p>
     <p id="schemaWarning" role="alert" hidden></p>
-    <div id="listView">
-      <header class="page-intro"><div><h1>面试</h1><p id="summary" class="muted" aria-live="polite">正在读取面试…</p></div>
-        <div class="intro-actions"><button id="importMeetings" type="button" disabled>从投递记录导入</button><button id="newMeeting" class="primary" type="button" disabled><span aria-hidden="true">＋</span>新建面试</button></div>
+    <div id="workspaceView">
+      <header class="page-intro"><div><h1>面试</h1><p id="summary" class="muted" aria-live="polite" hidden>正在读取面试…</p></div>
+        <div id="meetingActions" class="intro-actions"><button id="importMeetings" type="button" disabled>从投递记录导入</button><button id="newMeeting" class="primary" type="button" disabled><span aria-hidden="true">＋</span>新建面试</button></div>
       </header>
-      <section class="list-card" aria-label="面试列表">
+      <nav class="view-nav" aria-label="面试视图">
+        <a href="interviews.html" data-route data-view="overview" aria-current="page">概览</a>
+        <a href="interviews.html?view=list" data-route data-view="list">面试列表</a>
+        <a href="interviews.html?view=bank" data-route data-view="bank">题库</a>
+      </nav>
+      <div id="overviewView"><p class="muted">正在读取面试概览…</p></div>
+      <div id="bankView" hidden></div>
+      <section id="listView" class="list-card" aria-label="面试列表" hidden>
         <div id="statusTabs" class="status-tabs" role="group" aria-label="按面试状态筛选"></div>
         <div class="toolbar"><label class="search"><span aria-hidden="true" class="search-mark"></span><span class="sr-only">搜索公司或岗位</span><input id="search" type="search" placeholder="搜索公司或岗位"></label>
           <button type="button" id="filtersToggle" aria-controls="filters" aria-expanded="false">筛选</button>

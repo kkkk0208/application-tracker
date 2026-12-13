@@ -43,6 +43,10 @@ h2 { font-size: 21px }
 .page-intro p { margin-top: 7px; font-size: 14px }
 .intro-actions { display: flex; gap: 8px; flex-wrap: wrap }
 .intro-actions .primary span { margin-right: 5px }
+.view-nav { display: flex; gap: 17px; flex-wrap: wrap; margin-bottom: 20px; border-bottom: 1px solid var(--line) }
+.view-nav a { padding: 7px 9px 11px; color: var(--muted); font-weight: 620; text-decoration: none; border-bottom: 3px solid transparent }
+.view-nav a[aria-current=page] { color: var(--green); border-bottom-color: currentColor }
+.interview-editor > section[id] { scroll-margin-top: 16px }
 .list-card, dialog { background: #fff; border: 1px solid var(--line); border-radius: 12px }
 .list-card { overflow: hidden }
 .status-tabs { display: flex; gap: 3px; padding: 9px 15px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap }

@@ -1,0 +1,54 @@
+.question-bank { min-width: 0 }
+.qb-filters, .qb-question, .qb-empty {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.qb-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  padding: 16px 20px;
+}
+.qb-filters label, .qb-dialog label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.qb-filters label > span, .qb-dialog label > span { color: var(--muted); font-size: 13px }
+.qb-filters input, .qb-filters select, .qb-dialog textarea { width: 100%; min-width: 0 }
+.qb-summary, .qb-feedback { margin: 13px 0; font-size: 14px }
+.qb-feedback { color: var(--green) }
+.qb-category { display: grid; gap: 10px; margin-block: 22px }
+.qb-category > h2 { font-size: 18px }
+.qb-question, .qb-empty { padding: 16px 20px; overflow-wrap: anywhere }
+.qb-question h3 { font-size: 17px; line-height: 1.5 }
+.qb-employers { margin-top: 5px; font-size: 13px }
+.qb-employers strong { margin-inline-end: .65em }
+.qb-sources { display: grid; margin: 13px 0 0; padding: 0; list-style: none }
+.qb-source { padding-block: 13px; border-top: 1px solid var(--line) }
+.qb-source:last-child { padding-bottom: 0 }
+.qb-source-head, .qb-actions { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap }
+.qb-rating { border-radius: 5px; padding: 3px 7px; background: #edf3ee; color: #345547; font-size: 12px }
+.qb-context { margin-top: 4px; font-size: 13px }
+.qb-answer { margin-block: 9px; white-space: pre-wrap; line-height: 1.5 }
+.qb-actions { font-size: 13px }
+.qb-actions button { padding: 6px 9px }
+.qb-empty p, .qb-empty button { margin-top: 8px }
+.qb-dialog-body { display: grid; gap: 8px; padding: 0 22px 18px; overflow-wrap: anywhere }
+.qb-dialog-body textarea { resize: vertical }
+.qb-dialog-body label { margin-top: 8px }
+.qb-edit-question { font-weight: 650 }
+.qb-error { color: #85312b; font-size: 14px }
+.qb-error:empty { display: none }
+@media (max-width: 720px) {
+  .qb-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 14px }
+  .qb-filters > label:first-child { grid-column: 1 / -1 }
+  .qb-question, .qb-empty { padding: 14px }
+  .qb-dialog-body { padding-inline: 14px }
+}
+@media (max-width: 430px) {
+  .qb-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .qb-filters > label:last-child { grid-column: 1 / -1 }
+}

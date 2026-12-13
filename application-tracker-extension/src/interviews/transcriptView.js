@@ -437,6 +437,7 @@ function editSpeakers(root, { meeting, alive, onSaved }, current) {
 export async function mountTranscriptView(root, options) {
   const { meeting, readOnly, alive, onSaved } = options;
   const card = element("section", "ie-card transcript-card");
+  card.id = "transcript";
   const header = element("div", "ie-head");
   header.append(element("h2", "ie-section-title", "转写"));
   card.append(header);

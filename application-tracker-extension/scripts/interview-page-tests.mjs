@@ -79,7 +79,7 @@ try {
   if (browserChoice.channel === "chromium") args.push(`--disable-extensions-except=${extension}`, `--load-extension=${extension}`);
   context = await playwright.chromium.launchPersistentContext(path.join(temp, "profile"), {
     ...browserChoice, args, headless: true, ignoreDefaultArgs: ["--disable-extensions"],
-    viewport: { width: 1280, height: 860 }
+    viewport: { width: 1280, height: 860 }, timezoneId: "Asia/Hong_Kong"
   });
   context.setDefaultTimeout(10000);
   const errors = [];
@@ -92,6 +92,7 @@ try {
   }
   const base = `chrome-extension://${extensionId}/src`;
   const interviewsUrl = base + "/interviews/interviews.html";
+  const interviewsListUrl = interviewsUrl + "?view=list";
   const recordsUrl = base + "/records/records.html";
   const recordsPage = await context.newPage();
   await recordsPage.goto(recordsUrl);
@@ -147,7 +148,7 @@ try {
     checkLink(await page.getByRole("link", { name: "查看投递记录" }).getAttribute("href"), "records.html", { recordId: application.id });
   });
   await check("fill time opens the selected meeting and saves date, time, time zone and notes", async () => {
-    await page.goto(interviewsUrl);
+    await page.goto(interviewsListUrl);
     const row = page.locator("#meetingRows tr").filter({ hasText: application.company });
     await row.getByRole("link", { name: "填时间" }).click();
     await field("日期").fill("2027-01-19");
@@ -241,7 +242,7 @@ try {
       questions: before.questions.filter(item => item.interviewId !== target.id)
     });
   });
-  await page.goto(interviewsUrl);
+  await page.goto(interviewsListUrl);
   const rows = page.locator("#meetingRows");
   await check("company search, filters and detail navigation reflect the linked record", async () => {
     await rows.getByText(application.company, { exact: true }).waitFor();
@@ -299,7 +300,7 @@ try {
     await history.getByRole("button", { name: "取消", exact: true }).click();
   });
   await check("list and history preview fit a narrow screen and remain usable by keyboard", async () => {
-    await page.goto(interviewsUrl);
+    await page.goto(interviewsListUrl);
     await rows.getByText(application.company, { exact: true }).waitFor();
     await takeScreenshot(page, "list-desktop.png");
     await page.setViewportSize({ width: 375, height: 760 });
@@ -588,7 +589,7 @@ try {
   });
   await check("leaving a review through browser Back cancels the pending request", async () => {
     await reviewButton("取消").click();
-    await page.goto(interviewsUrl);
+    await page.goto(interviewsListUrl);
     await page.getByRole("link", { name: "三面", exact: true }).click();
     await page.waitForURL(url => url.searchParams.get("interviewId") === reviewMeeting.id);
     responseMode = "hold";
@@ -601,6 +602,234 @@ try {
       await new Promise(resolve => setTimeout(resolve, 30));
     }
     assert.equal((await reviewContext()).latestRun.status, "cancelled");
+  });
+
+  // Start the integrated overview/bank scenario with three unrelated synthetic
+  // applications in this disposable profile. Keep the local mock AI settings.
+  const [upcomingRecord, completedRecord, boundaryRecord] = await recordsPage.evaluate(async () => {
+    const { createRecord } = await import(chrome.runtime.getURL("src/model.js"));
+    const { replaceAllRecords } = await import(chrome.runtime.getURL("src/storage.js"));
+    const { emptyInterviewState } = await import(chrome.runtime.getURL("src/interviews/state.js"));
+    const { REVIEW_LOCAL_KEYS } = await import(chrome.runtime.getURL("src/interviews/reviewState.js"));
+    const entries = [
+      ["飞桥示例", "审计分析师"], ["北港示例", "财务分析师"], ["杉谷示例", "风险分析师"]
+    ].map(([company, role]) => createRecord({ company, role, status: "applied", applicationType: "秋招",
+      portalLink: "https://example.com/jobs/analyst", source: "company_portal", appliedDate: "2027-03-20" }));
+    await replaceAllRecords(entries);
+    await chrome.storage.local.remove(REVIEW_LOCAL_KEYS);
+    await chrome.storage.local.set(emptyInterviewState());
+    return entries;
+  });
+  await recordsPage.reload();
+  const fixedTime = new Date("2027-04-10T02:00:00Z");
+  await page.clock.setFixedTime(fixedTime);
+  const overviewPage = await context.newPage();
+  await overviewPage.clock.setFixedTime(fixedTime);
+  const overviewSection = (name, onPage = overviewPage) => onPage.getByRole("region", { name, exact: true });
+  const overviewMeeting = (section, record, onPage = overviewPage) =>
+    overviewSection(section, onPage).getByRole("listitem").filter({ hasText: record.company });
+  const scheduleRow = (record, onPage) => overviewMeeting("接下来", record, onPage);
+  const waitingReview = overviewMeeting("待复盘", completedRecord);
+  const navLink = name => page.getByRole("link", { name, exact: true });
+  const getMeeting = async record => (await readData(recordsPage)).meetings.find(item => item.recordId === record.id);
+  const patchMeeting = async (record, changes) => {
+    const current = await getMeeting(record);
+    return mutate(recordsPage, "interview.patch", { id: current.id, baseVersion: current.version, changes });
+  };
+  let completedMeeting;
+
+  await check("overview opens by default and receives interviews created from three application progress updates", async () => {
+    await overviewPage.goto(interviewsUrl);
+    await overviewSection("接下来").waitFor();
+    for (const [record, status] of [
+      [upcomingRecord, "first_interview"], [completedRecord, "second_interview"], [boundaryRecord, "first_interview"]
+    ]) {
+      const row = recordsRow(recordsPage, record.company);
+      await row.getByRole("combobox", { name: "修改 " + record.company + " 的状态" }).selectOption(status);
+      await row.locator("a[data-interview-latest]").waitFor();
+      await scheduleRow(record).getByText("时间待定", { exact: true }).waitFor();
+      const autoMeeting = await getMeeting(record);
+      assert.deepEqual([autoMeeting.source, autoMeeting.status, autoMeeting.date, autoMeeting.time],
+        ["auto", "unscheduled", null, null]);
+    }
+    assert.equal((await readData(recordsPage)).meetings.length, 3);
+  });
+
+  await check("fill time moves an unscheduled interview below pending items and applies the upcoming window", async () => {
+    await patchMeeting(boundaryRecord, { date: "2027-04-24", time: "10:01", timezone: "Asia/Hong_Kong", status: "scheduled" });
+    await scheduleRow(boundaryRecord).waitFor({ state: "hidden" });
+    await page.goto(interviewsUrl);
+    const fillTime = scheduleRow(upcomingRecord, page).getByRole("link", { name: "填时间", exact: true });
+    const upcomingMeeting = await getMeeting(upcomingRecord);
+    checkLink(await fillTime.getAttribute("href"), "interviews.html", { interviewId: upcomingMeeting.id, action: "edit" });
+    await fillTime.click();
+    await field("日期").fill("2027-04-11");
+    await field("时间").fill("10:30");
+    await field("时区").fill("Asia/Hong_Kong");
+    await button("保存面试").click();
+    await button("编辑面试").waitFor();
+    await scheduleRow(upcomingRecord).getByText(/还有/).waitFor();
+    const firstUpcoming = await overviewSection("接下来").getByRole("listitem").first().textContent();
+    assert.ok(firstUpcoming.includes(completedRecord.company));
+    const filled = await getMeeting(upcomingRecord);
+    assert.deepEqual([filled.status, filled.time], ["scheduled", "10:30"]);
+    await patchMeeting(boundaryRecord, { time: "10:00" });
+    await scheduleRow(boundaryRecord).getByText(/还有/).waitFor();
+    await page.goBack();
+    await overviewSection("接下来", page).waitFor();
+  });
+
+  await check("round counts include outcomes and the completed queue links directly to local transcript import", async () => {
+    completedMeeting = await patchMeeting(completedRecord, {
+      date: "2027-04-09", time: "14:00", timezone: "Asia/Hong_Kong", status: "done", outcome: "passed"
+    });
+    await waitingReview.waitFor();
+    await scheduleRow(completedRecord).waitFor({ state: "hidden" });
+    const stats = overviewSection("轮次统计").getByRole("table");
+    await stats.getByRole("columnheader", { name: "通过", exact: true }).waitFor();
+    const roundRow = name => stats.getByRole("row").filter({ has: overviewPage.getByRole("rowheader", { name, exact: true }) });
+    const firstRound = roundRow("一面");
+    const secondRound = roundRow("二面");
+    assert.equal(Number((await firstRound.getByRole("cell").allTextContents())[0]), 2);
+    const passedIndex = (await stats.getByRole("columnheader").allTextContents()).indexOf("通过") - 1;
+    assert.ok(passedIndex >= 0);
+    assert.equal(Number((await secondRound.getByRole("cell").allTextContents())[passedIndex]), 1);
+    await takeScreenshot(overviewPage, "overview-desktop.png");
+    await overviewPage.setViewportSize({ width: 375, height: 760 });
+    await assertNoHorizontalOverflow(overviewPage);
+    await takeScreenshot(overviewPage, "overview-mobile.png");
+    await overviewPage.setViewportSize({ width: 1280, height: 860 });
+
+    const localTranscript = overviewMeeting("待复盘", completedRecord, page).getByRole("link", { name: "转写", exact: true });
+    await localTranscript.click();
+    await page.waitForURL(url => url.searchParams.get("interviewId") === completedMeeting.id && url.hash === "#transcript");
+    await page.waitForFunction(() => document.activeElement?.closest("#transcript"));
+    const input = await openImport("导入转写");
+    await input.getByLabel("导入方式").selectOption("paste");
+    await input.getByLabel("粘贴转写文本", { exact: true }).fill("面试官：你会怎样核对报表？\n我：我会先核对数据来源。");
+    await input.getByRole("button", { name: "预览转写", exact: true }).click();
+    await input.getByText("我会先核对数据来源。", { exact: true }).waitFor();
+    await input.getByRole("button", { name: "保存转写", exact: true }).click();
+    await input.waitFor({ state: "hidden" });
+    assert.ok((await mutate(page, "transcript.get", { interviewId: completedMeeting.id })).transcript);
+    await waitingReview.waitFor();
+    await page.goBack();
+    await overviewSection("待复盘", page).waitFor();
+  });
+
+  await check("generating a review leaves the interview pending until explicitly saving its content", async () => {
+    const reviewLink = overviewMeeting("待复盘", completedRecord, page).getByRole("link", { name: "去复盘", exact: true });
+    await reviewLink.click();
+    await page.waitForURL(url => url.searchParams.get("interviewId") === completedMeeting.id && url.hash === "#review");
+    await page.waitForFunction(() => document.activeElement?.closest("#review"));
+    responseMode = "valid";
+    await prepareReview();
+    await reviewButton("确认发送").click();
+    await reviewDialog.getByRole("heading", { name: "复盘预览", exact: true }).waitFor();
+    await waitingReview.waitFor();
+    await reviewDialog.getByRole("checkbox", { name: "写入问题 1" }).check();
+    await reviewDialog.getByRole("checkbox", { name: "写入复盘小结" }).check();
+    await reviewButton("写入所选内容").click();
+    await reviewDialog.waitFor({ state: "hidden" });
+    await waitingReview.waitFor({ state: "hidden" });
+    await overviewSection("待复盘").getByText("暂无待复盘的面试。", { exact: true }).waitFor();
+  });
+
+  const bank = page.getByRole("region", { name: "面试题库", exact: true });
+  const bankSearch = bank.getByRole("searchbox", { name: "搜索问题或回答要点", exact: true });
+  const bankCategory = bank.getByRole("combobox", { name: "题型", exact: true });
+  const bankRating = bank.getByRole("combobox", { name: "评级", exact: true });
+  const bankCompany = bank.getByRole("combobox", { name: "公司", exact: true });
+  const commonPrompt = bank.getByRole("heading", { name: /^你会怎样核对报表[？?]$/ });
+  const bankEdit = bank.getByRole("button", { name: "编辑回答要点", exact: true });
+  const bankDialog = page.getByRole("dialog", { name: "编辑回答要点", exact: true });
+  const editedAnswer = bankDialog.getByRole("textbox", { name: "我的回答要点", exact: true });
+  let originalQuestion, aiQuestion;
+  await check("the question bank groups repeated prompts across companies and filters the individual answers", async () => {
+    const upcomingMeeting = await getMeeting(upcomingRecord);
+    originalQuestion = await mutate(recordsPage, "question.create", {
+      draft: { interviewId: upcomingMeeting.id, text: "你会怎样核对报表?", category: "technical",
+        rating: "strong", answerSummary: "用抽样回查凭证。" }
+    });
+    await mutate(recordsPage, "question.create", {
+      draft: { interviewId: (await getMeeting(boundaryRecord)).id, text: "如何处理组内分歧？", category: "behavioral" }
+    });
+    aiQuestion = (await readData(recordsPage)).questions.find(item => item.interviewId === completedMeeting.id);
+    assert.equal(aiQuestion.source, "ai");
+    await page.goBack();
+    await navLink("题库").click();
+    await page.waitForURL(url => url.searchParams.get("view") === "bank");
+    await commonPrompt.waitFor();
+    assert.equal(await commonPrompt.count(), 1);
+    const employers = bank.locator(".qb-employers").filter({ hasText: upcomingRecord.company });
+    assert.match(await employers.textContent(), new RegExp(completedRecord.company));
+    await bank.getByRole("heading", { name: "如何处理组内分歧？", exact: true }).waitFor();
+    await takeScreenshot(page, "question-bank-desktop.png");
+    await page.setViewportSize({ width: 375, height: 760 });
+    await assertNoHorizontalOverflow(page);
+    await takeScreenshot(page, "question-bank-mobile.png");
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await bankCategory.selectOption("technical");
+    await bank.getByRole("heading", { name: "如何处理组内分歧？", exact: true }).waitFor({ state: "hidden" });
+    await bankRating.selectOption("strong");
+    assert.equal(await bankEdit.count(), 1);
+    await bankCompany.selectOption({ label: completedRecord.company });
+    await commonPrompt.waitFor({ state: "hidden" });
+    await bankRating.selectOption("");
+    await commonPrompt.waitFor();
+    await bankSearch.fill("核对数据来源");
+    await commonPrompt.waitFor();
+    await bankSearch.fill("找不到的回答");
+    await commonPrompt.waitFor({ state: "hidden" });
+    await bankSearch.fill("核对报表");
+    await commonPrompt.waitFor();
+    await bankCompany.selectOption({ label: upcomingRecord.company });
+  });
+
+  await check("editing one bank answer updates its original interview and preserves a conflicting draft", async () => {
+    await bankEdit.click();
+    await editedAnswer.fill("补上回查范围和复核口径。");
+    await bankDialog.getByRole("button", { name: "保存", exact: true }).click();
+    await bankDialog.waitFor({ state: "hidden" });
+    await bank.getByText("补上回查范围和复核口径。", { exact: true }).waitFor();
+    const data = await readData(recordsPage);
+    const patched = data.questions.find(item => item.id === originalQuestion.id);
+    assert.equal(patched.answerSummary, "补上回查范围和复核口径。");
+    assert.ok(patched.editedFields.includes("answerSummary"));
+    assert.deepEqual(data.questions.find(item => item.id === aiQuestion.id), aiQuestion);
+    await bankEdit.click();
+    await editedAnswer.fill("保留未提交的草稿。");
+    await mutate(recordsPage, "question.patch", {
+      id: patched.id, baseVersion: patched.version, changes: { answerSummary: "其他页面的回答修订。" }
+    });
+    await bankDialog.getByRole("button", { name: "保存", exact: true }).click();
+    await bankDialog.getByRole("alert").filter({ hasText: /版本冲突/ }).waitFor();
+    assert.equal(await editedAnswer.inputValue(), "保留未提交的草稿。");
+    await bankDialog.getByRole("button", { name: "取消", exact: true }).click();
+    const origin = bank.getByRole("link", { name: "查看原面试", exact: true });
+    checkLink(await origin.getAttribute("href"), "interviews.html", { interviewId: originalQuestion.interviewId });
+    await origin.click();
+    await page.locator("#editorView").getByText("其他页面的回答修订。", { exact: true }).waitFor();
+    await page.goBack();
+    await bank.waitFor();
+    assert.equal(await bankSearch.inputValue(), "核对报表");
+  });
+
+  await check("undoing saved review content returns the completed interview to the overview queue and updates the bank", async () => {
+    await bankCompany.selectOption({ label: completedRecord.company });
+    const bankOrigin = bank.getByRole("link", { name: "查看原面试", exact: true });
+    checkLink(await bankOrigin.getAttribute("href"), "interviews.html", { interviewId: completedMeeting.id });
+    await bankOrigin.click();
+    await clickWithDecision(action("撤销上次复盘写入"), /撤销/, true);
+    await waitingReview.waitFor();
+    await page.goBack();
+    await bank.waitFor();
+    await commonPrompt.waitFor({ state: "hidden" });
+    assert.equal((await readData(recordsPage)).questions.some(item => item.id === aiQuestion.id), false);
+    await navLink("面试列表").click();
+    await page.waitForURL(interviewsListUrl);
+    await rows.getByText(completedRecord.company, { exact: true }).waitFor();
+    assert.ok(outbound.every(origin => origin === new URL(endpoint).origin));
   });
 
   assert.deepEqual(errors, []);

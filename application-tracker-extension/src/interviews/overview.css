@@ -1,0 +1,64 @@
+.overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.overview-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+.overview-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 17px 20px 15px;
+}
+.overview-heading p { font-size: 13px }
+.overview-meetings { margin: 0; padding: 0; list-style: none }
+.overview-meeting {
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  align-items: start;
+  gap: 8px 16px;
+  padding: 13px 20px;
+  overflow-wrap: anywhere;
+}
+.overview-identity a, .overview-timing a {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 650;
+}
+.overview-identity strong { display: block }
+.overview-identity a { margin-top: 5px }
+.overview-timing { text-align: right }
+.overview-date { display: block; font-size: 13px }
+.overview-timing a { margin-top: 4px }
+.overview-timing > a { display: block }
+.overview-row-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px 12px }
+.overview-countdown { display: block; margin-top: 4px; color: var(--green); font-size: 13px; font-weight: 700 }
+.overview-timing .status-badge { white-space: normal }
+.overview-empty { border-top: 1px solid var(--line); padding: 16px 20px; font-size: 14px }
+.overview-rounds { grid-column: 1 / -1 }
+.overview-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums }
+.overview-table th, .overview-table td { border-top: 1px solid var(--line); text-align: right; padding: 11px 12px; overflow-wrap: anywhere }
+.overview-table thead { background: #f5f8f5; color: var(--muted); font-size: 13px }
+.overview-table tr > :first-child { text-align: left; padding-left: 20px }
+.overview-table tr > :last-child { padding-right: 20px }
+
+@media (max-width: 800px) {
+  .overview-grid { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-width: 480px) {
+  .overview-heading, .overview-empty, .overview-meeting { padding-inline: 12px }
+  .overview-meeting { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 8px }
+  .overview-table th, .overview-table td { padding: 9px 5px; font-size: 12px }
+  .overview-table tr > :first-child { padding-left: 12px }
+  .overview-table tr > :last-child { padding-right: 12px }
+}

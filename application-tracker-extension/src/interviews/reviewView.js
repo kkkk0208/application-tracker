@@ -371,6 +371,7 @@ function sendDialog(root, ctx) {
 export async function mountReviewView(root, options) {
   const { meeting, alive, readOnly, onSaved } = options;
   const card = node("section", null, "ie-card review-card");
+  card.id = "review";
   const header = node("header", null, "ie-head");
   header.append(node("h2", "AI 面试复盘", "ie-section-title"));
   const status = node("p", "正在读取复盘…", "ie-muted");

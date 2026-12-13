@@ -207,6 +207,25 @@ test("interview index keeps linked dates and statuses without sending summaries 
   assert.equal(Object.hasOwn(items[0], "summary"), false);
 });
 
+test("overview reports current saved reviews without reading transcripts or AI previews", async () => {
+  const f = fixture();
+  const manual = await f.interview(a, { status: "done", summary: "小结内容" });
+  const answer = await f.interview(a, { status: "done" });
+  const pending = await f.interview(b, { status: "done", summary: " " });
+  const upcoming = await f.interview(b, { summary: "预先填写" });
+  const reviewedQuestion = await f.question(answer.id, { rating: "strong", answerSummary: "回答要点" });
+  await f.question(pending.id, { source: "import" });
+  await f.storage.set({ interviewTranscripts: [{ interviewId: pending.id }], interviewReviewRuns: [{ interviewId: pending.id }] });
+  f.reads.length = 0;
+  const result = await f.mutate("interviews.overview");
+  assert.deepEqual(result.reviewedIds, [manual.id, answer.id]);
+  assert.deepEqual(result.items.map(item => item.id), [manual.id, answer.id, pending.id, upcoming.id]);
+  assert.ok(result.items.every(item => !Object.hasOwn(item, "summary")));
+  assert.deepEqual(f.reads, [["interviews", "interviewQuestions", "interviewsSchemaVersion"]]);
+  await f.mutate("question.delete", { id: reviewedQuestion.id, baseVersion: reviewedQuestion.version });
+  assert.deepEqual((await f.mutate("interviews.overview")).reviewedIds, [manual.id]);
+});
+
 test("record deletion preview and cancellation write nothing; linked records require an explicit disposition", async () => {
   const f = await recordDeletionFixture();
   const before = f.snapshot();

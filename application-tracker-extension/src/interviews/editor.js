@@ -4,10 +4,10 @@ import { requestStorageMutation } from "../storageClient.js";
 import { listQuestions } from "./storage.js";
 import { mountTranscriptView } from "./transcriptView.js";
 import { mountReviewView } from "./reviewView.js";
-import { formatLabels, languageLabels, outcomeLabels, roundLabels, roundTitle, statusLabels } from "./labels.js";
-
-const categories = { self_intro: "自我介绍", motivation: "求职动机", resume: "简历经历", behavioral: "行为题", technical: "专业题", case: "案例题", english: "英语题", reverse: "反问", other: "其他" };
-const ratings = { strong: "亮 · 表现突出", solid: "稳 · 回答扎实", improve: "改 · 可以改进", missed: "漏 · 未答到点" };
+import {
+  categoryLabels as categories, formatLabels, languageLabels, outcomeLabels, ratingLabels as ratings,
+  roundLabels, roundTitle, statusLabels
+} from "./labels.js";
 const progress = { first: "first_interview", second: "second_interview", final: "final_interview" };
 const noteFields = { strengths: "亮点", improvements: "待改进", nextSteps: "下一步" };
 const asLines = value => Array.isArray(value) ? value.join("\n") : "";
