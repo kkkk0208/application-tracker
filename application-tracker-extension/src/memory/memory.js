@@ -89,54 +89,98 @@ function downloadBackup(backup) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 $("exportBackup").addEventListener("click", run(async () => {
-  downloadBackup(await requestStorageMutation({ operation: "backup.export" }));
-  tell("已导出投递记录、个人资料与问答记忆；备份不包含 API Key。");
+  let backup = await requestStorageMutation({ operation: "backup.export", forDownload: true });
+  if (backup.readLocalSnapshot) {
+    const { readBackupSnapshot } = await import("../storageMutations.js");
+    backup = await readBackupSnapshot(chrome.storage.local);
+  }
+  downloadBackup(backup);
+  tell("已导出投递记录、个人资料、问答记忆和面试数据。");
 }));
 async function refreshRecovery() {
-  const recovery = await requestStorageMutation({ operation: "backup.recovery" });
+  const recovery = await requestStorageMutation({ operation: "backup.recoveryInfo" });
   $("restoreRecovery").hidden = !recovery;
   if (recovery) $("restoreRecovery").title = `恢复点时间：${new Date(recovery.exportedAt).toLocaleString()}`;
+}
+function clearPendingBackup() {
+  if (pendingBackup?.backupBlobUrl) URL.revokeObjectURL(pendingBackup.backupBlobUrl);
+  pendingBackup = null;
+  preview = null;
+  previewRevision++;
+  $("backupPreview").hidden = true;
+  $("confirmRestore").disabled = true;
 }
 async function showBackupPreview() {
   if (!pendingBackup) return;
   const revision = ++previewRevision;
   $("confirmRestore").disabled = true; preview = null;
-  const next = await requestStorageMutation({ operation: "backup.preview", backup: pendingBackup, mode: $("restoreMode").value });
+  let next;
+  try {
+    next = await requestStorageMutation({ operation: "backup.preview", ...pendingBackup, mode: $("restoreMode").value });
+  } catch (error) {
+    if (revision !== previewRevision) return;
+    throw error;
+  }
   if (revision !== previewRevision) return;
   preview = next; $("backupPreview").hidden = false;
-  $("backupSummary").textContent = `${next.partial ? "旧版资料备份（不含投递记录）" : "完整备份"} · ${new Date(next.exportedAt).toLocaleString()}。备份包含 ${next.incomingRecords} 条投递、${next.incomingMemories} 条问答和 ${next.incomingLegacy} 条旧问答；恢复后共 ${next.resultRecords} 条投递、${next.resultMemories} 条问答。`;
+  const interviewSummary = next.preservedInterviewData
+    ? "此旧版备份没有面试数据，现有面试及相关内容将保留。"
+    : `备份中有 ${next.incomingInterviews} 场面试、${next.incomingQuestions} 道面试问题。`;
+  const sequenceNote = next.renumberedInterviews ? `另有 ${next.renumberedInterviews} 场手工面试与本地场次序号重复，合并后排在各自轮次末尾。` : "";
+  $("backupSummary").textContent = `${next.partial ? "旧版资料备份（不含投递记录）" : "完整备份"} · ${new Date(next.exportedAt).toLocaleString()}。备份包含 ${next.incomingRecords} 条投递、${next.incomingMemories} 条问答和 ${next.incomingLegacy} 条旧问答。${interviewSummary}恢复后共 ${next.resultRecords} 条投递、${next.resultMemories} 条问答、${next.resultInterviews} 场面试和 ${next.resultQuestions} 道面试问题。${sequenceNote}`;
   $("restoreDescription").textContent = next.mode === "replace"
-    ? `${next.partial ? "替换个人资料与问答，保留现有投递记录。" : "用此备份替换全部投递记录、个人资料与问答。"}恢复前会在本机保存一个完整恢复点。`
-    : `合并时，相同 ID 保留现有内容（本次 ${next.conflictCount} 项）。${next.profileKept ? "当前已有个人资料，整份保留。" : "当前资料为空，将导入备份中的资料。"}${next.profileConflict ? "备份资料与当前资料不同，新加入的问答将设为待核对，避免经历对应错误。" : ""}恢复前会在本机保存一个完整恢复点。`;
+    ? `${next.partial ? "替换个人资料与问答，保留现有投递记录。" : "用此备份替换全部投递记录、个人资料与问答。"}${next.preservedInterviewData ? "" : "面试及相关内容也将全部替换。"}恢复前会在本机保存一个完整恢复点。`
+    : `合并时，重复或冲突的条目保留现有内容（本次 ${next.conflictCount} 项）。${next.profileKept ? "当前已有个人资料，整份保留。" : "当前资料为空，将导入备份中的资料。"}${next.profileConflict ? "备份资料与当前资料不同，新加入的问答将设为待核对，避免经历对应错误。" : ""}恢复前会在本机保存一个完整恢复点。`;
   $("confirmRestore").disabled = false;
 }
 $("importBackup").addEventListener("change", run(async (event) => {
   const file = event.target.files?.[0]; event.target.value = "";
   if (!file) return;
-  pendingBackup = null; preview = null; previewRevision++; $("backupPreview").hidden = true;
-  if (file.size > MAX_BACKUP_BYTES) throw new Error("备份文件超过 20 MB，请选择插件导出的 JSON 备份");
-  let value; try { value = JSON.parse(await file.text()); } catch { throw new Error("无法读取 JSON，请选择插件导出的备份文件"); }
-  validateBackup(value);
-  pendingBackup = value; $("restoreMode").value = "merge"; await showBackupPreview();
+  clearPendingBackup();
+  const selection = previewRevision;
+  if (file.size > MAX_BACKUP_BYTES) {
+    pendingBackup = { backupBlobUrl: URL.createObjectURL(file) };
+  } else {
+    let value;
+    try { value = JSON.parse(await file.text()); }
+    catch {
+      if (selection !== previewRevision) return;
+      throw new Error("无法读取 JSON，请选择插件导出的备份文件");
+    }
+    if (selection !== previewRevision) return;
+    validateBackup(value);
+    pendingBackup = { backup: value };
+  }
+  const source = pendingBackup;
+  $("restoreMode").value = "merge";
+  try { await showBackupPreview(); }
+  catch (error) {
+    if (source === pendingBackup) clearPendingBackup();
+    throw error;
+  }
 }));
 $("restoreMode").addEventListener("change", run(showBackupPreview));
 $("refreshPreview").addEventListener("click", run(showBackupPreview));
-$("cancelRestore").addEventListener("click", () => { pendingBackup = null; preview = null; previewRevision++; $("backupPreview").hidden = true; });
+$("cancelRestore").addEventListener("click", clearPendingBackup);
+window.addEventListener("pagehide", () => { if (pendingBackup?.backupBlobUrl) clearPendingBackup(); });
 $("restoreRecovery").addEventListener("click", run(async () => {
-  pendingBackup = await requestStorageMutation({ operation: "backup.recovery" });
-  if (!pendingBackup) throw new Error("当前没有导入前恢复点");
-  $("restoreMode").value = "replace"; await showBackupPreview(); $("backupPreview").scrollIntoView({ behavior: "smooth" });
+  clearPendingBackup();
+  const source = pendingBackup = { fromRecovery: true };
+  $("restoreMode").value = "replace"; await showBackupPreview();
+  if (source === pendingBackup) $("backupPreview").scrollIntoView({ behavior: "smooth" });
 }));
 $("confirmRestore").addEventListener("click", run(async () => {
   if (!pendingBackup || !preview || saving) return;
   saving = true; $("confirmRestore").disabled = true;
+  const source = pendingBackup;
   try {
-    await requestStorageMutation({ operation: "backup.import", backup: pendingBackup, mode: preview.mode, currentVersion: preview.currentVersion });
-    pendingBackup = null; preview = null; $("backupPreview").hidden = true;
+    await requestStorageMutation({ operation: "backup.import", ...source, mode: preview.mode, currentVersion: preview.currentVersion });
+    if (source === pendingBackup) clearPendingBackup();
     await render(); await refreshRecovery();
     tell("恢复完成。导入前的资料已保存在本机，可点击“导入前恢复点”再次预览并恢复。");
   } catch (error) {
-    preview = null; throw new Error(`${error.message}。请点击“重新预览”核对后继续。`);
+    if (source === pendingBackup) preview = null;
+    throw new Error(`${error.message}。请点击“重新预览”核对后继续。`);
   } finally { saving = false; }
 }));
 chrome.storage.onChanged.addListener((changes, area) => {

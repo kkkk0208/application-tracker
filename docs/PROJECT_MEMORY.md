@@ -1,6 +1,6 @@
 # Application Tracker 项目状态
 
-更新于 2026-12-04。
+更新于 2026-12-05。
 
 ## 当前状态
 
@@ -21,9 +21,34 @@ BDO 的 `Working Experience` 标题及其带编号形式现在会识别为工作
 - 资料中的经历时间若写成 `13/05/2025 - 09/07/2025`，`parsePeriod` 只能提取年月。有准确日期时可写 `2025-05-13 - 2025-07-09`。
 - 结构化实习资料只有公司、岗位、起止期间和职责。每段经历的历史月薪、离职原因和在职标记还没有专用资料字段。
 
-## 面试复盘板块（规划中）
+## 面试数据层（阶段 1）
 
-面试计划用投递 ID 关联公司和岗位。一面、二面、终面或 HR 面三个投递进度将各自触发相应轮次的待安排面试。历史导入由用户确认每场是否举行、尚待举行、已取消或跳过。面试数据层安排在阶段 1，页面安排在阶段 2。[设计框架](interview-review-framework.md) · [阶段 0 和阶段 1 任务书](interview-review-phase-0-1.md)
+2026-12-05 的本地开发版已接入面试数据层。创建投递或更改进度进入一面、二面、终面／HR 面时，后台为相应轮次建立一场待安排面试，日期和时间留空。公司与岗位通过投递 ID 关联。每次同步都会核对已有面试和同步日志，用户回退进度、再次进入同一轮或删除自动建立的面试，都能保留原先的处理结果。[设计框架](interview-review-framework.md) · [阶段任务书](interview-review-phase-0-1.md)
+
+所有写入经过现有的后台串行队列。首次读取时补齐缺失的本地存储键，遇到高于 1 的面试数据版本时进入只读模式并提示升级。
+
+| 存储键 | 内容 |
+| --- | --- |
+| `interviews` | 面试、轮次、安排和结果 |
+| `interviewQuestions` | 每场面试的问题与回答要点 |
+| `interviewTranscripts` | 转写数据，导入功能安排在阶段 3 |
+| `interviewReviewRuns` | 复盘记录，AI 生成功能安排在阶段 4 |
+| `interviewSyncLog` | 按投递 ID 与原始轮次保存的同步、去重记录 |
+| `interviewsSchemaVersion` | 面试数据版本，当前为 1 |
+
+| 用途 | 后台操作 | 调用说明 |
+| --- | --- | --- |
+| 面试 | `interview.create`、`interview.patch`、`interview.delete` | 修改需带 `baseVersion`。删除面试时同步清理其子数据，保留原同步日志 |
+| 问题 | `question.create`、`question.patch`、`question.delete` | 问题继承所属面试的投递 ID，修改时也按版本检查 |
+| 查询 | `interviews.info`、`interviews.list`、`questions.list`、`interviews.nextRoundSeq` | `listInterviewsByRecord`、`listInterviews`、`listQuestions` 和 `nextRoundSeq` 提供按投递或条件查询、取同类轮次序号 |
+| 历史导入 | `interviews.importCandidates`、`interviews.importFromRecords` | `buildImportCandidates` 根据进度历史和当前进度生成候选，`listInterviewImportCandidates` 和 `importInterviewsFromRecords` 提供读取、确认写入入口 |
+| 删除投递时的面试处理 | `interviews.detachRecord`、`interviews.deleteByRecord` | 分别支持保留为未关联面试、连同面试一起删除。阶段 2 将接入删除时的选择 |
+
+历史导入需要为每个选中轮次明确选择「举行了」「还没举行」「取消了」或「跳过」。缺少选择时整批退回，跳过的轮次以后仍可导入。旧投递保留原进度；阶段 1 沿用现有的投递删除操作，关联面试可能暂时保留已删除的投递 ID。
+
+完整 JSON 备份 v4 包含六个面试存储键，恢复预览会显示面试和问题数量。恢复 v2／v3 备份时，现有面试数据在合并与替换模式下均会保留。Excel 继续只交换投递记录。面试页面、历史导入的选择界面和删除投递时的选择均安排在阶段 2。
+
+本阶段的单元用例、界面回归和隔离 Chrome 验证见[阶段 1 验收记录](2026-12-05-interview-data-validation.md)。
 
 ## 2026-12-04 本地验证
 

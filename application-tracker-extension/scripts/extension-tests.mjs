@@ -218,7 +218,8 @@ try {
   const backupText = await readFile(backupPath, "utf8");
   const downloadedBackup = JSON.parse(backupText);
   assert.match(download.suggestedFilename(), /^application-tracker-backup-\d{4}-\d{2}-\d{2}\.json$/);
-  assert.equal(downloadedBackup.schemaVersion, 3);
+  assert.equal(downloadedBackup.schemaVersion, 4);
+  assert.equal(downloadedBackup.data.interviewsSchemaVersion, 1);
   assert.equal(downloadedBackup.data.records.length, 17);
   assert.equal(downloadedBackup.data.records.find((record) => record.portalLink === origin + "/apply")?.applicationType, "秋招");
   assert.equal(downloadedBackup.data.memories.length, 1);
@@ -340,8 +341,93 @@ try {
   assert.equal(await panel.locator("#allowPageAccess").isVisible(), false);
   assert.equal(await target.locator("#name").inputValue(), "");
   console.log("PASS real main-frame access denial is classified without tokens or automatic grants, and returning to an allowed page recovers preview only");
+
+  await recordsPage.reload();
+  const recordId = leftRecords[1].id;
+  const statusSelect = recordsPage.locator(`select[data-action="status"][data-id="${recordId}"]`);
+  assert.equal(await statusSelect.inputValue(), "applied");
+  await statusSelect.selectOption("first_interview");
+  await recordsPage.waitForFunction(async id => (await chrome.storage.local.get("interviews")).interviews?.some(i => i.recordId === id), recordId);
+  const first = (await readBackupState()).data.interviews.find(i => i.recordId === recordId);
+  assert.deepEqual([first.round, first.source, first.status, first.date, first.time], ["first", "auto", "unscheduled", null, null]);
+  console.log("PASS real records table creates an unscheduled first interview with no inferred date");
+
+  for (const status of ["applied", "first_interview"]) {
+    await statusSelect.selectOption(status);
+    await recordsPage.waitForFunction(async ({ id, status }) => {
+      const { getRecords } = await import(chrome.runtime.getURL("src/storage.js"));
+      return (await getRecords()).find(r => r.id === id)?.status === status;
+    }, { id: recordId, status });
+  }
+  const latest = await readBackupState();
+  assert.deepEqual(latest.data.interviews.filter(i => i.recordId === recordId), [first]);
+  console.log("PASS real records table preserves the same interview when leaving and re-entering first round");
+
+  // A historical backup has an eligible second round and no interview section.
+  // Replacing records must neither generate that round nor clear the local first.
+  const legacyFields = ["records", "profile", "memories", "legacyMemories", "legacyMemoryBackup"];
+  const older = { format: latest.format, schemaVersion: 3, exportedAt: latest.exportedAt,
+    data: Object.fromEntries(legacyFields.map(key => [key, structuredClone(latest.data[key])])) };
+  const legacyRecord = older.data.records.find(r => r.id === recordId);
+  legacyRecord.status = "second_interview";
+  legacyRecord.statusHistory.push({ status: "second_interview", date: latest.exportedAt });
+  await memoryPage.locator("#importBackup").setInputFiles({
+    name: "legacy-fixture.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(older))
+  });
+  await memoryPage.waitForFunction(() => !document.getElementById("backupPreview").hidden && !document.getElementById("confirmRestore").disabled);
+  await memoryPage.locator("#restoreMode").selectOption("replace");
+  await memoryPage.waitForFunction(() => !document.getElementById("confirmRestore").disabled && document.getElementById("restoreDescription").textContent.includes("替换"));
+  await memoryPage.locator("#confirmRestore").click();
+  await memoryPage.waitForFunction(() => document.getElementById("backupPreview").hidden && document.getElementById("message").textContent.includes("恢复完成"));
+  const restored = (await readBackupState()).data;
+  assert.equal(restored.records.find(r => r.id === recordId).status, "second_interview");
+  assert.deepEqual(restored.interviews, latest.data.interviews);
+  assert.deepEqual(restored.interviewSyncLog, latest.data.interviewSyncLog);
+  console.log("PASS real JSON restore preserves existing interviews without creating one for an imported status");
+
+  const smallBackup = await readBackupState();
+  const largeLength = 21 * 1024 * 1024;
+  await memoryPage.evaluate(async ({ id, length }) => {
+    const { requestStorageMutation } = await import(chrome.runtime.getURL("src/storageClient.js"));
+    const [meeting] = (await requestStorageMutation({ operation: "interviews.list", filters: { id } })).items;
+    await requestStorageMutation({ operation: "interview.patch", id, baseVersion: meeting.version,
+      changes: { summary: "x".repeat(length - 3) + "END" } });
+  }, { id: first.id, length: largeLength });
+  const largeDownload = memoryPage.waitForEvent("download");
+  await memoryPage.locator("#exportBackup").click();
+  const largePath = path.join(temporary, "large-interview-fixture.json");
+  await (await largeDownload).saveAs(largePath);
+  async function confirmReplacement() {
+    await memoryPage.waitForFunction(() => !document.querySelector("#backupPreview").hidden && !document.querySelector("#confirmRestore").disabled);
+    await memoryPage.locator("#restoreMode").selectOption("replace");
+    await memoryPage.waitForFunction(() => !document.querySelector("#confirmRestore").disabled && document.querySelector("#restoreDescription").textContent.includes("替换"));
+    await memoryPage.locator("#confirmRestore").click();
+    await memoryPage.waitForFunction(() => document.querySelector("#backupPreview").hidden && document.querySelector("#message").textContent.includes("恢复完成"));
+  }
+  async function checkMeetingSummary(expectedLength) {
+    const result = await memoryPage.evaluate(async id => {
+      const { interviews } = await chrome.storage.local.get("interviews");
+      const text = interviews.find(i => i.id === id).summary;
+      return [text.length, text.slice(-3)];
+    }, first.id);
+    assert.deepEqual(result, [expectedLength, expectedLength ? "END" : ""]);
+  }
+  const smallFile = { name: "small-v4.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(smallBackup)) };
+  await memoryPage.locator("#importBackup").setInputFiles(smallFile);
+  await confirmReplacement();
+  await checkMeetingSummary(0);
+  await memoryPage.locator("#restoreRecovery").click();
+  await confirmReplacement();
+  await checkMeetingSummary(largeLength);
+  await memoryPage.locator("#importBackup").setInputFiles(smallFile);
+  await confirmReplacement();
+  await checkMeetingSummary(0);
+  await memoryPage.locator("#importBackup").setInputFiles(largePath);
+  await confirmReplacement();
+  await checkMeetingSummary(largeLength);
+  console.log("PASS large v4 interview backup and recovery point restore the full summary in real Chrome");
   assert.deepEqual(errors, []);
-  console.log("Extension end-to-end cases passed: 15");
+  console.log("Extension end-to-end cases passed: 19");
 } catch (error) {
   for (const page of context?.pages() || []) if (/\/src\/(?:sidepanel\/assistant|memory\/memory)\.html$/.test(page.url())) {
     const diagnostic = await page.evaluate(() => Object.fromEntries(["message", "connection", "summary", "resultSummary", "resultList", "backupSummary", "restoreDescription"].map((id) => [id, document.getElementById(id)?.textContent]))).catch(() => ({}));

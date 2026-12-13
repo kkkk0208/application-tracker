@@ -1,9 +1,11 @@
 import { normalizeImportedRecord, validateRecordForSave } from "./model.js";
 import { normalizeProfile, PROFILE_FIELDS, COMMON_ANSWER_FIELDS, profileHasUsableFields } from "./profile.js";
 import { STATUS_KEYS } from "./constants.js";
+import { emptyInterviewState, INTERVIEW_KEYS } from "./interviews/state.js";
+import { mergeInterviewData, validateInterviewData } from "./interviews/backup.js";
 
 export const BACKUP_FORMAT = "application-tracker-backup";
-export const BACKUP_SCHEMA_VERSION = 3;
+export const BACKUP_SCHEMA_VERSION = 4;
 export const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
 const recordFields = ["id", "company", "role", "applicationType", "base", "portalLink", "pageTitle", "source", "appliedDate", "status", "statusHistory", "nextActionDate", "jdText", "notes", "createdAt", "updatedAt"];
 const memoryFields = ["id", "question", "answer", "language", "entityId", "scope", "scopeVersion", "confirmed", "origin", "contextPath", "updatedAt", "createdAt", "history", "section", "group", "category", "source", "pageUrl", "displayQuestion", "lastUsedAt"];
@@ -80,14 +82,16 @@ export function validateBackup(value) {
   expectObject(value, "文件内容");
   const old = value.schemaVersion === 2 && value.format === undefined;
   knownKeys(value, old ? ["schemaVersion", "exportedAt", "profile", "memories", "legacyMemories"] : ["format", "schemaVersion", "exportedAt", "data"], "备份");
-  if (!old && (value.format !== BACKUP_FORMAT || value.schemaVersion !== BACKUP_SCHEMA_VERSION)) fail("不支持此文件或备份版本");
+  const hasInterviews = value.schemaVersion === BACKUP_SCHEMA_VERSION;
+  if (!old && (value.format !== BACKUP_FORMAT || (!hasInterviews && value.schemaVersion !== 3))) fail("不支持此文件或备份版本，请确认或升级扩展");
   string(value.exportedAt, "导出时间", true);
   if (Number.isNaN(Date.parse(value.exportedAt))) fail("导出时间不正确");
   const data = old ? { records: [], profile: value.profile, memories: value.memories, legacyMemories: value.legacyMemories, legacyMemoryBackup: [] } : value.data;
-  expectObject(data, "备份数据"); knownKeys(data, dataFields, "备份数据");
+  expectObject(data, "备份数据"); knownKeys(data, hasInterviews ? [...dataFields, ...INTERVIEW_KEYS] : dataFields, "备份数据");
   return {
     format: BACKUP_FORMAT, schemaVersion: BACKUP_SCHEMA_VERSION, exportedAt: value.exportedAt,
-    data: { records: validateRecords(data.records), profile: validateProfile(data.profile), memories: validateMemories(data.memories, "问答记忆"), legacyMemories: validateMemories(data.legacyMemories, "旧问答记忆", true), legacyMemoryBackup: validateMemories(data.legacyMemoryBackup, "原始历史备份", true) },
+    data: { records: validateRecords(data.records), profile: validateProfile(data.profile), memories: validateMemories(data.memories, "问答记忆"), legacyMemories: validateMemories(data.legacyMemories, "旧问答记忆", true), legacyMemoryBackup: validateMemories(data.legacyMemoryBackup, "原始历史备份", true),
+      ...(hasInterviews ? validateInterviewData(data) : {}) },
     partial: old
   };
 }
@@ -99,7 +103,8 @@ export function createBackup(data, now = new Date().toISOString()) {
     profile: normalizeProfile(data.profile || {}),
     memories: (data.memories || []).map((entry) => pick(entry, memoryFields)),
     legacyMemories: (data.legacyMemories || []).map((entry) => pick(entry, memoryFields)),
-    legacyMemoryBackup: (data.legacyMemoryBackup || []).map((entry) => pick(entry, memoryFields))
+    legacyMemoryBackup: (data.legacyMemoryBackup || []).map((entry) => pick(entry, memoryFields)),
+    ...emptyInterviewState(), ...pick(data, INTERVIEW_KEYS)
   };
   const checked = validateBackup({ format: BACKUP_FORMAT, schemaVersion: BACKUP_SCHEMA_VERSION, exportedAt: now, data: clean });
   const { partial, ...backup } = checked;
@@ -114,6 +119,7 @@ export function prepareRestore(current, input, mode = "merge") {
   const profileKept = mode === "merge" && profileHasUsableFields(normalizedCurrent.profile);
   const profileConflict = profileKept && JSON.stringify(normalizedCurrent.profile) !== JSON.stringify(incoming.profile);
   let conflictCount = 0;
+  let renumberedInterviews = 0;
   const merge = (existing, added) => {
     const ids = new Set(existing.map((item) => item.id));
     conflictCount += added.filter((item) => ids.has(item.id)).length;
@@ -126,5 +132,16 @@ export function prepareRestore(current, input, mode = "merge") {
     legacyMemories: merge(normalizedCurrent.legacyMemories, incoming.legacyMemories),
     legacyMemoryBackup: merge(normalizedCurrent.legacyMemoryBackup, incoming.legacyMemoryBackup)
   };
-  return { data, summary: { mode, partial: backup.partial, incomingRecords: incoming.records.length, incomingMemories: incoming.memories.length, incomingLegacy: incoming.legacyMemories.length, resultRecords: data.records.length, resultMemories: data.memories.length, conflictCount, profileKept, profileConflict, exportedAt: backup.exportedAt } };
+  const preservedInterviewData = !Object.hasOwn(incoming, "interviews");
+  if (preservedInterviewData) {
+    Object.assign(data, pick(normalizedCurrent, INTERVIEW_KEYS));
+  } else if (mode === "merge") {
+    const merged = mergeInterviewData(normalizedCurrent, incoming);
+    Object.assign(data, merged.data);
+    conflictCount += merged.conflicts;
+    renumberedInterviews = merged.renumbered;
+  }
+  return { data, summary: { mode, partial: backup.partial, incomingRecords: incoming.records.length, incomingMemories: incoming.memories.length, incomingLegacy: incoming.legacyMemories.length, resultRecords: data.records.length, resultMemories: data.memories.length, conflictCount, profileKept, profileConflict, exportedAt: backup.exportedAt,
+    incomingInterviews: incoming.interviews?.length ?? 0, incomingQuestions: incoming.interviewQuestions?.length ?? 0,
+    resultInterviews: data.interviews.length, resultQuestions: data.interviewQuestions.length, preservedInterviewData, renumberedInterviews } };
 }
