@@ -28,6 +28,7 @@
       <nav class="tabs" aria-label="页面切换">
         <button class="tab-button active" type="button" data-tab="records">投递记录</button>
         <button class="tab-button" type="button" data-tab="applicationInfo">申请信息</button>
+        <a class="tab-link" href="../interviews/interviews.html">面试</a>
       </nav>
 
       <section id="recordsPanel" class="tab-panel">
@@ -79,6 +80,7 @@
       <dialog id="recordDialog">
         <form id="editForm" method="dialog">
           <h2 id="dialogTitle">编辑记录</h2>
+          <div id="detailInterviewLinks" hidden></div>
           <input name="id" type="hidden" />
           <label>公司 <input name="company" required /></label>
           <label>岗位 <input name="role" required /></label>
@@ -100,6 +102,18 @@
           <menu>
             <button id="cancelEditButton" type="button">取消</button>
             <button id="saveEditButton" type="submit">保存</button>
+          </menu>
+        </form>
+      </dialog>
+      <dialog id="deleteRecordDialog" aria-labelledby="deleteRecordTitle" aria-describedby="deleteRecordSummary">
+        <form method="dialog">
+          <h2 id="deleteRecordTitle">删除投递记录</h2>
+          <p id="deleteRecordSummary"></p>
+          <p>保留后仍可在面试页查看和重新关联。一起删除会同时删除这些面试的题目、转写和复盘。</p>
+          <menu>
+            <button id="cancelRecordDelete" value="cancel" autofocus>取消</button>
+            <button id="detachAndDelete" value="detach">保留为未关联</button>
+            <button id="cascadeAndDelete" class="danger-button" value="cascade">一起删除面试</button>
           </menu>
         </form>
       </dialog>

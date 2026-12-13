@@ -9,6 +9,29 @@ import { STORAGE_KEY } from "../src/constants.js";
 const settings = { enabled: true, apiKey: "fixture-only-key", model: "fixture-model" };
 const signals = { jobPostings: [{ company: "示例公司", title: "分析师", base: "香港" }], hostname: "careers.example", pathname: "/jobs/1" };
 const deferred = () => { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; };
+
+test("saved side-panel card keeps the current record and latest interview links in sync without writing", async (t) => {
+  const id = "synthetic/a?b=<c>";
+  const h = harness(t, { records: [{ id }] });
+  const listeners = [];
+  chrome.storage.onChanged = { addListener: listener => listeners.push(listener) };
+  h.session.recordDraft = { company: "虚构公司", role: "虚构岗位" };
+  h.session.recordSaved = { id };
+  const first = { id: "first", round: "first", recordId: id, roundSeq: 1, createdAt: "2026-01-01" };
+  const latest = { ...first, id: "second", round: "other", roundLabel: "<自定义轮次>", roundSeq: 2, date: "2026-12-05", createdAt: "2026-01-02" };
+  h.values.interviews = [latest, { ...first, updatedAt: "2026-12-31" }];
+  await h.card.render();
+  await eventually(() => h.container.innerHTML.includes("interviewId=second"));
+  assert.ok(h.container.innerHTML.includes("recordId=" + encodeURIComponent(id)));
+  assert.match(h.container.innerHTML, /&lt;自定义轮次&gt;（第 2 次） · 12\/05/);
+  assert.ok(!h.container.innerHTML.includes("<自定义轮次>"));
+  for (const listener of listeners) listener({ interviews: { newValue: [first] } }, "local");
+  assert.match(h.container.innerHTML, /interviewId=first/);
+  for (const listener of listeners) listener({ [STORAGE_KEY]: { newValue: [] } }, "local");
+  assert.match(h.container.innerHTML, /记录已删除/);
+  assert.doesNotMatch(h.container.innerHTML, /data-interview-new/);
+  assert.equal(h.messages.length, 0);
+});
 async function eventually(condition) { for (let index = 0; index < 100; index++) { if (condition()) return; await setImmediate(); } assert.ok(condition(), "asynchronous card operation did not finish"); }
 
 function harness(t, { collect = async () => signals, records = [] } = {}) {

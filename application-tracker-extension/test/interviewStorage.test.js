@@ -177,3 +177,134 @@ test("interview filters and question bank filters respect each interview and exp
   assert.deepEqual((await f.mutate("interviews.list", { filters: { dateFrom: "2026-09-01", dateTo: "2026-09-30" } })).items, [i]);
   assert.deepEqual((await f.mutate("questions.list", { filters: { search: "WHY", tag: "案例", category: "motivation", rating: null } })).items, [q]);
 });
+
+async function recordDeletionFixture() {
+  const f = fixture({ ...emptyInterviewState(), [STORAGE_KEY]: [{ id: a }, { id: b }, { id: "keep" }] });
+  const first = await f.interview(a);
+  const second = await f.interview(b);
+  const keep = await f.interview("keep");
+  for (const item of [first, second, keep]) await f.question(item.id);
+  await f.storage.set({
+    interviewTranscripts: [first, keep].map((item) => ({ id: "t-" + item.id, interviewId: item.id, rawText: "虚构转写" })),
+    interviewReviewRuns: [second, keep].map((item) => ({ id: "r-" + item.id, interviewId: item.id })),
+    interviewSyncLog: { [a + ":first"]: { reason: "manual_exists", interviewId: first.id, at: first.createdAt } }
+  });
+  const queue = createMutationQueue(f.storage);
+  const preview = (ids = [a, b]) => queue({ operation: "records.previewDelete", ids });
+  const remove = (expectedVersion, mode, ids = [a, b]) => queue({ operation: "records.delete", ids, expectedVersion, mode });
+  f.writes.length = 0;
+  return { ...f, first, second, keep, queue, preview, remove };
+}
+
+test("interview index keeps linked dates and statuses without sending summaries to list and card pages", async () => {
+  const f = fixture();
+  const meeting = await f.interview(a, { date: "2027-02-20", summary: "虚构复盘摘要" });
+  const { items, readOnly } = await f.mutate("interviews.index");
+  assert.equal(readOnly, false);
+  assert.equal(items.length, 1);
+  assert.deepEqual([items[0].id, items[0].recordId, items[0].date, items[0].status],
+    [meeting.id, a, "2027-02-20", meeting.status]);
+  assert.equal(Object.hasOwn(items[0], "summary"), false);
+});
+
+test("record deletion preview and cancellation write nothing; linked records require an explicit disposition", async () => {
+  const f = await recordDeletionFixture();
+  const before = f.snapshot();
+  const { interviewCount, version } = await f.preview();
+  assert.equal(interviewCount, 2);
+  await assert.rejects(f.remove(version, undefined), /请选择/);
+  await assert.rejects(f.remove(version, "cancel"), /请选择/);
+  await assert.rejects(f.queue({ operation: "record.delete", id: a }), /如何处理/);
+  assert.equal(f.writes.length, 0);
+  assert.deepEqual(f.snapshot(), before);
+});
+
+test("bulk detach commits once, increments versions and keeps transcripts, review runs and sync history", async () => {
+  const f = await recordDeletionFixture();
+  const before = f.snapshot();
+  await f.remove((await f.preview()).version, "detach");
+  const after = f.snapshot();
+  assert.equal(f.writes.length, 1);
+  assert.deepEqual(after[STORAGE_KEY], [{ id: "keep" }]);
+  for (const key of ["interviews", "interviewQuestions"]) {
+    for (const item of before[key]) {
+      const now = after[key].find((row) => row.id === item.id);
+      if (item.recordId === "keep") assert.deepEqual(now, item);
+      else {
+        assert.equal(now.recordId, null);
+        assert.equal(now.version, item.version + 1);
+        assert.deepEqual({ ...now, recordId: item.recordId, version: item.version, updatedAt: item.updatedAt }, item);
+      }
+    }
+  }
+  for (const key of ["interviewTranscripts", "interviewReviewRuns", "interviewSyncLog"]) assert.deepEqual(after[key], before[key]);
+});
+
+test("bulk cascade deletes only selected records, meetings and children in a single write", async () => {
+  const f = await recordDeletionFixture();
+  const before = f.snapshot();
+  await f.remove((await f.preview()).version, "cascade");
+  const after = f.snapshot();
+  assert.equal(f.writes.length, 1);
+  assert.deepEqual(after[STORAGE_KEY], [{ id: "keep" }]);
+  assert.deepEqual(after.interviews, [f.keep]);
+  for (const key of ["interviewQuestions", "interviewTranscripts", "interviewReviewRuns"]) {
+    assert.deepEqual(after[key], before[key].filter((item) => item.interviewId === f.keep.id));
+  }
+  assert.deepEqual(after.interviewSyncLog, before.interviewSyncLog);
+});
+
+test("pending delete detects edits to selected records, meetings, questions and transcripts, and newly added meetings", async () => {
+  const f = await recordDeletionFixture();
+  const question = f.snapshot().interviewQuestions[0];
+  const actions = [
+    () => f.storage.set({ [STORAGE_KEY]: [{ id: a, company: "新名称" }, { id: b }, { id: "keep" }] }),
+    () => f.queue({ operation: "interview.patch", id: f.first.id, baseVersion: 1, changes: { summary: "刚编辑" } }),
+    () => f.queue({ operation: "question.patch", id: question.id, baseVersion: 1, changes: { text: "刚编辑的问题" } }),
+    () => f.storage.set({ interviewTranscripts: f.snapshot().interviewTranscripts.map((item) =>
+      item.interviewId === f.first.id ? { ...item, rawText: "新内容" } : item) }),
+    () => f.queue({ operation: "interview.create", draft: { recordId: a, round: "second" } })
+  ];
+  for (const change of actions) {
+    const { version } = await f.preview();
+    await change();
+    const snapshot = f.snapshot();
+    const writes = f.writes.length;
+    await assert.rejects(f.remove(version, "cascade"), /重新确认/);
+    assert.equal(f.writes.length, writes);
+    assert.deepEqual(f.snapshot(), snapshot);
+  }
+  const { version } = await f.preview();
+  await f.queue({ operation: "interview.patch", id: f.keep.id, baseVersion: 1, changes: { summary: "另一条投递的修改" } });
+  await f.remove(version, "detach");
+  assert.equal(f.snapshot().interviews.find((item) => item.id === f.keep.id).summary, "另一条投递的修改");
+});
+
+test("delete during a schema upgrade or failed write preserves records and all interview stores", async () => {
+  const f = await recordDeletionFixture();
+  const { version } = await f.preview();
+  const before = f.snapshot();
+  const set = f.storage.set;
+  f.storage.set = async () => { throw new Error("QUOTA"); };
+  await assert.rejects(f.remove(version, "cascade"), /QUOTA/);
+  assert.deepEqual(f.snapshot(), before);
+  f.storage.set = set;
+  await set({ interviewsSchemaVersion: 2 });
+  const upgraded = f.snapshot();
+  await assert.rejects(f.preview(), /升级/);
+  await assert.rejects(f.remove(version, "detach"), /升级/);
+  assert.deepEqual(f.snapshot(), upgraded);
+});
+
+test("records without interviews delete without initializing interview stores, and a new link invalidates an empty preview", async () => {
+  const f = fixture();
+  const queue = createMutationQueue(f.storage);
+  const preview = await queue({ operation: "records.previewDelete", ids: [a] });
+  assert.equal(preview.interviewCount, 0);
+  assert.equal(f.writes.length, 0);
+  await queue({ operation: "record.delete", id: b });
+  assert.deepEqual(f.snapshot(), { [STORAGE_KEY]: [{ id: a }] });
+  await queue({ operation: "interview.create", draft: { recordId: a, round: "first" } });
+  await assert.rejects(queue({ operation: "records.delete", ids: [a], expectedVersion: preview.version }), /重新确认/);
+  assert.deepEqual(f.snapshot()[STORAGE_KEY], [{ id: a }]);
+});

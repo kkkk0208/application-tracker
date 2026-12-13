@@ -4,6 +4,7 @@ import { classifyNextActionDate, toDateInputValue } from "../dateUtils.js";
 import { getCompanyInitial, getStatusTone, summarizeRecords } from "../presentation.js";
 import { getRecords, saveExistingRecord } from "../storage.js";
 import { getPortalUrl } from "../model.js";
+import { interviewLinks, refreshInterviewLinks, watchInterviewLinks } from "../interviews/recordLinks.js";
 
 const boardView = document.querySelector("#boardView");
 const summaryLine = document.querySelector("#summaryLine");
@@ -12,6 +13,7 @@ const statusFilter = document.querySelector("#statusFilter");
 const message = document.querySelector("#message");
 
 let records = [];
+let latestInterviews = new Map();
 
 init();
 
@@ -19,6 +21,10 @@ async function init() {
   fillFilter();
   records = await getRecords();
   render();
+  watchInterviewLinks((latest) => {
+    latestInterviews = latest;
+    refreshInterviewLinks(boardView, latest);
+  });
 
   searchInput.addEventListener("input", render);
   statusFilter.addEventListener("change", render);
@@ -80,9 +86,10 @@ function renderCard(record) {
         <span>投递：${escapeHtml(record.appliedDate || "-")}</span>
         <span>跟进：${escapeHtml(record.nextActionDate || "-")}</span>
       </div>
-      <select class="status-select status-${statusTone}" data-action="status" data-id="${record.id}" aria-label="修改 ${escapeAttribute(record.company)} 的状态">
+      <select class="status-select status-${statusTone}" data-action="status" data-id="${escapeAttribute(record.id)}" aria-label="修改 ${escapeAttribute(record.company)} 的状态">
         ${renderStatusOptions(record.status)}
       </select>
+      ${interviewLinks(record.id, latestInterviews.get(record.id))}
     </article>
   `;
 }

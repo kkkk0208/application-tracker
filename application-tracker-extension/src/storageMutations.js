@@ -9,6 +9,7 @@ import { BACKUP_SCHEMA_VERSION, MAX_BACKUP_BYTES, createBackup, prepareRestore, 
 import { MEMORY_KEY, LEGACY_MEMORY_BACKUP_KEY, RECOVERY_KEY } from "./storageKeys.js";
 import { INTERVIEW_KEYS } from "./interviews/state.js";
 import { applyInterviewMutation } from "./interviews/storage.js";
+import { handleRecordDeletion } from "./interviews/recordDeletion.js";
 import { handleInterviewImport, syncRecordInterview } from "./interviews/sync.js";
 export { MUTATION_MESSAGE } from "./storageClient.js";
 
@@ -86,6 +87,9 @@ async function applyMutation(storage, mutation) {
     return handleInterviewImport(storage, mutation);
   }
   if (/^(interviews?|questions?)\./.test(operation)) return applyInterviewMutation(storage, mutation);
+  if (["record.delete", "records.previewDelete", "records.delete"].includes(operation)) {
+    return handleRecordDeletion(storage, mutation);
+  }
   if (operation === "records.replace") {
     const data = await storage.get(backupKeys);
     if (Object.hasOwn(mutation, "expectedRecords") && JSON.stringify(list(data[STORAGE_KEY])) !== JSON.stringify(mutation.expectedRecords)) {
@@ -112,8 +116,7 @@ async function applyMutation(storage, mutation) {
       previousStatus = existing.status;
       conflict(mutation.expected, { ...existing, applicationType: existing.applicationType ?? "" });
       result = updateRecord(existing, mutation.changes); records[index] = result;
-    } else if (operation === "record.delete") records = records.filter((entry) => entry.id !== mutation.id);
-    else throw new Error("未知的记录操作");
+    } else throw new Error("未知的记录操作");
     await storage.set({ [STORAGE_KEY]: records });
     if (result) {
       try { await syncRecordInterview(storage, result, previousStatus); }

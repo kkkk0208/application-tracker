@@ -6,7 +6,8 @@ import { findPotentialDuplicate } from "../duplicates.js";
 import { buildPreImportBackupFilename, buildWorkbookSheets, workbookToImportedRecords } from "../excel.js";
 import { emptyRecordDraft, getPortalUrl, validateRecordForSave } from "../model.js";
 import { getCompanyInitial, getStatusTone, summarizeRecords } from "../presentation.js";
-import { deleteRecord, getProfile, getRecords, saveExistingRecord, saveNewRecord } from "../storage.js";
+import { getProfile, getRecords, saveExistingRecord, saveNewRecord } from "../storage.js";
+import { interviewLinks, refreshInterviewLinks, watchInterviewLinks } from "../interviews/recordLinks.js";
 import { requestStorageMutation } from "../storageClient.js";
 
 const recordsBody = document.querySelector("#recordsBody");
@@ -33,6 +34,8 @@ let sortDirection = "desc";
 let visibleRecords = [];
 let selectedIds = new Set();
 let editBaseline = null;
+let latestInterviews = new Map();
+let deleting = false;
 
 init();
 
@@ -44,6 +47,17 @@ async function init() {
   fillSelect(editForm.elements.status, STATUSES);
   records = await getRecords();
   render();
+  watchInterviewLinks((latest) => {
+    latestInterviews = latest;
+    refreshInterviewLinks(recordsPanel, latest);
+    if (dialog.open) refreshInterviewLinks(dialog, latest);
+  });
+  const requestedId = new URLSearchParams(location.search).get("recordId");
+  if (requestedId) {
+    const record = records.find((entry) => entry.id === requestedId);
+    if (record) openEditDialog(record);
+    else showMessage("找不到这条投递记录，可能已删除。");
+  }
 
   searchInput.addEventListener("input", render);
   statusFilter.addEventListener("change", render);
@@ -80,6 +94,14 @@ function render() {
   visibleRecords = getVisibleRecords();
   recordsBody.innerHTML = visibleRecords.map(renderRow).join("");
   renderBulkControls();
+  if (dialog.open) renderDetailInterviewLinks();
+}
+
+function renderDetailInterviewLinks() {
+  const links = document.querySelector("#detailInterviewLinks");
+  const id = editBaseline?.id;
+  links.hidden = !id || !records.some((record) => record.id === id);
+  links.innerHTML = links.hidden ? "" : interviewLinks(id, latestInterviews.get(id));
 }
 
 async function switchTab(tab) {
@@ -167,7 +189,7 @@ function renderRow(record) {
   const portalUrl = getPortalUrl(record.portalLink);
   return `
     <tr class="${dueClass === "none" ? "" : dueClass}">
-      <td><input class="row-checkbox" type="checkbox" data-action="select" data-id="${record.id}" aria-label="选择 ${escapeAttribute(record.company)}" ${selectedIds.has(record.id) ? "checked" : ""} /></td>
+      <td><input class="row-checkbox" type="checkbox" data-action="select" data-id="${escapeAttribute(record.id)}" aria-label="选择 ${escapeAttribute(record.company)}" ${selectedIds.has(record.id) ? "checked" : ""} /></td>
       <td>
         <${portalUrl ? `a class="company-link" href="${escapeAttribute(portalUrl)}" target="_blank" rel="noreferrer"` : 'span class="company-link"'}>
           <span class="company-avatar">${escapeHtml(companyInitial)}</span>
@@ -178,15 +200,16 @@ function renderRow(record) {
       <td>${escapeHtml(record.applicationType || "—")}</td>
       <td>${escapeHtml(record.base)}</td>
       <td>
-        <select class="status-select status-${statusTone}" data-action="status" data-id="${record.id}" aria-label="修改 ${escapeAttribute(record.company)} 的状态">
+        <select class="status-select status-${statusTone}" data-action="status" data-id="${escapeAttribute(record.id)}" aria-label="修改 ${escapeAttribute(record.company)} 的状态">
           ${renderStatusOptions(record.status)}
         </select>
       </td>
       <td>${escapeHtml(record.appliedDate)}</td>
       <td>${escapeHtml(record.nextActionDate)}</td>
       <td>
-        <button data-action="edit" data-id="${record.id}">编辑</button>
-        <button data-action="delete" data-id="${record.id}">删除</button>
+        <button data-action="edit" data-id="${escapeAttribute(record.id)}">编辑</button>
+        <button data-action="delete" data-id="${escapeAttribute(record.id)}">删除</button>
+        ${interviewLinks(record.id, latestInterviews.get(record.id))}
       </td>
     </tr>
   `;
@@ -240,11 +263,7 @@ async function handleTableClick(event) {
   }
 
   if (button.dataset.action === "delete") {
-    if (!confirm(`确认删除 ${record.company} - ${record.role}？`)) return;
-    await deleteRecord(record.id);
-    records = await getRecords();
-    showMessage("已删除。");
-    render();
+    await confirmRecordDeletion([record.id], `${record.company} - ${record.role}`);
   }
 }
 
@@ -301,16 +320,38 @@ async function handleBulkStatusUpdate() {
 async function handleBulkDelete() {
   const ids = selectedVisibleIds();
   if (ids.length === 0) return;
-  if (!confirm(`确认删除选中的 ${ids.length} 条记录？`)) return;
+  await confirmRecordDeletion(ids, `选中的 ${ids.length} 条记录`);
+}
 
-  for (const id of ids) {
-    await deleteRecord(id);
+function chooseInterviewDisposition(description, count) {
+  const prompt = document.querySelector("#deleteRecordDialog");
+  document.querySelector("#deleteRecordSummary").textContent = `删除${description}时，如何处理关联的 ${count} 场面试？`;
+  document.querySelector("#cascadeAndDelete").textContent = `一起删除这 ${count} 场面试`;
+  prompt.returnValue = "";
+  prompt.showModal();
+  return new Promise((resolve) => prompt.addEventListener("close", () => resolve(prompt.returnValue), { once: true }));
+}
+
+async function confirmRecordDeletion(ids, description) {
+  if (deleting) return;
+  deleting = true;
+  try {
+    const preview = await requestStorageMutation({ operation: "records.previewDelete", ids });
+    let mode;
+    if (preview.interviewCount) {
+      mode = await chooseInterviewDisposition(description, preview.interviewCount);
+      if (!["detach", "cascade"].includes(mode)) return;
+    } else if (!confirm(`确认删除${description}？`)) return;
+    await requestStorageMutation({ operation: "records.delete", ids, mode, expectedVersion: preview.version });
+    records = await getRecords();
+    for (const id of ids) selectedIds.delete(id);
+    showMessage(ids.length === 1 ? "已删除。" : `已批量删除 ${ids.length} 条记录。`);
+    render();
+  } catch (error) {
+    showMessage(error.message || "删除失败，请重试。");
+  } finally {
+    deleting = false;
   }
-
-  records = await getRecords();
-  selectedIds = new Set();
-  showMessage(`已批量删除 ${ids.length} 条记录。`);
-  render();
 }
 
 function renderBulkControls() {
@@ -327,6 +368,7 @@ function selectedVisibleIds() {
 
 function openEditDialog(record) {
   editBaseline = structuredClone(record);
+  renderDetailInterviewLinks();
   dialogTitle.textContent = "编辑记录";
   setFormValues({ applicationType: "", ...record });
   historyList.innerHTML = (record.statusHistory || [])
@@ -338,6 +380,7 @@ function openEditDialog(record) {
 
 function openNewRecordDialog() {
   editBaseline = null;
+  renderDetailInterviewLinks();
   dialogTitle.textContent = "新增投递";
   setFormValues({
     ...emptyRecordDraft(),

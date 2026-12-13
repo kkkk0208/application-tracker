@@ -1,4 +1,4 @@
-import { APPLICATION_TYPES, STATUSES } from "../constants.js";
+import { APPLICATION_TYPES, STATUSES, STORAGE_KEY } from "../constants.js";
 import { buildRecordDraft, recentJobChoices, recordStatus } from "../assistant/recordDraft.js";
 import { checkTarget } from "../assistant/session.js";
 import { cleanPortalUrl } from "../model.js";
@@ -7,12 +7,14 @@ import { extractJobInfo } from "../jobInfo/extractJobInfo.js";
 import { requestJobInfo, shouldRequestJobInfo } from "../jobInfo/aiJobInfo.js";
 import { loadRecentJobs, rememberJob } from "../jobInfo/recentJobs.js";
 import { getRecords, saveNewRecord } from "../storage.js";
+import { interviewLinks, watchInterviewLinks } from "../interviews/recordLinks.js";
 
 const text = (value) => typeof value === "string" ? value.trim() : "";
 const escape = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
 
 export function createRecordCard({ container, getSession, persist, isBusy, setBusy, tell }) {
   let preparation = 0, rendering = 0, saving = false, aborter, shownDuplicateConfirmation = null;
+  let watchingSaved = false, savedRecordIds, latestInterviews = new Map();
   const current = (session, snapshot, url) => getSession() === session && session.snapshot === snapshot && snapshot.url === url && !session.stale;
   const persistSafely = async (session = getSession(), saved = false) => {
     try { await persist(); return true; }
@@ -35,6 +37,25 @@ export function createRecordCard({ container, getSession, persist, isBusy, setBu
     const button = container.querySelector("#saveRecordAnyway");
     if (button) button.disabled = true;
   };
+
+  function watchSavedLinks() {
+    if (watchingSaved) return;
+    watchingSaved = true;
+    const refreshSaved = () => { if (getSession()?.recordSaved) void render(); };
+    chrome.storage.onChanged?.addListener((changes, area) => {
+      if (area !== "local" || !changes[STORAGE_KEY]) return;
+      savedRecordIds = new Set((changes[STORAGE_KEY].newValue ?? []).map((record) => record.id));
+      refreshSaved();
+    });
+    watchInterviewLinks((latest) => {
+      latestInterviews = latest;
+      refreshSaved();
+    }, async () => {
+      const data = await chrome.storage.local.get([STORAGE_KEY, "interviews"]);
+      savedRecordIds ??= new Set((data[STORAGE_KEY] ?? []).map((record) => record.id));
+      return { items: data.interviews };
+    });
+  }
 
   function supplement(session, info, ai = false) {
     for (const key of ["company", "role", "base"]) {
@@ -106,7 +127,13 @@ export function createRecordCard({ container, getSession, persist, isBusy, setBu
     if (!saving && !session.recordSaved && ["recordCompany", "recordRole"].includes(container.ownerDocument?.activeElement?.id)) return;
     if (session.recordSaved) {
       shownDuplicateConfirmation = null;
-      container.innerHTML = `<h2>提交后记一笔</h2><p>已记录 ✓ · <a href="../records/records.html" target="_blank">在列表中查看</a></p>${session.recordError ? `<p data-record-error role="status">${escape(session.recordError)}</p>` : ""}`;
+      watchSavedLinks();
+      const id = session.recordSaved.id;
+      const exists = id && (!savedRecordIds || savedRecordIds.has(id));
+      const saved = exists
+        ? `<p>已记录 ✓ · <a href="../records/records.html?recordId=${encodeURIComponent(id)}" target="_blank" rel="noopener">在列表中查看</a></p><p>${interviewLinks(id, latestInterviews.get(id))}</p>`
+        : '<p>记录已删除 · <a href="../records/records.html" target="_blank" rel="noopener">在列表中查看</a></p>';
+      container.innerHTML = `<h2>提交后记一笔</h2>${saved}${session.recordError ? `<p data-record-error role="status">${escape(session.recordError)}</p>` : ""}`;
       return;
     }
     let records = [];
@@ -129,7 +156,7 @@ export function createRecordCard({ container, getSession, persist, isBusy, setBu
     const recent = !text(draft.role) && session.recentJobs?.length
       ? `<label>用最近看过的岗位<select id="recordRecent" ${disabled}><option value="">请选择最近识别的岗位</option>${session.recentJobs.map((job, index) => `<option value="${index}">${escape([job.company, job.role, job.base].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>` : "";
     const action = duplicate
-      ? `<p>已记录过：${escape(duplicate.record.company)} · ${escape(duplicate.record.role)}（${escape(statusName(duplicate.record.status))}） <a href="../records/records.html" target="_blank">查看</a></p><button id="saveRecordAnyway" type="button" ${disabled}>仍然记录</button>`
+      ? `<p>已记录过：${escape(duplicate.record.company)} · ${escape(duplicate.record.role)}（${escape(statusName(duplicate.record.status))}） <a href="../records/records.html?recordId=${encodeURIComponent(duplicate.record.id)}" target="_blank" rel="noopener">查看</a></p><button id="saveRecordAnyway" type="button" ${disabled}>仍然记录</button>`
       : `<button id="saveRecord" type="button" ${disabled}>记录投递</button>`;
     container.querySelector("[data-record-fields]").innerHTML = `<label>公司<input id="recordCompany" value="${escape(draft.company)}" ${disabled}></label><label>岗位<input id="recordRole" value="${escape(draft.role)}" ${disabled}></label><p class="hint" data-record-origin>${escape([draft.origin?.company, draft.origin?.role].filter(Boolean).join(" · "))}</p>${recent}`;
     container.querySelector("[data-record-actions]").innerHTML = `${action}<p data-record-error role="status" ${session.recordError ? "" : "hidden"}>${escape(session.recordError || "")}</p>`;

@@ -1,0 +1,54 @@
+.interview-editor {
+  display: grid;
+  gap: 18px;
+  max-width: 910px;
+  margin: 0 auto;
+  color: #22392f;
+  overflow-wrap: anywhere;
+}
+.interview-editor [hidden] { display: none !important; }
+.ie-head, .ie-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ie-head { justify-content: space-between; }
+.ie-title { margin: 0; font-size: clamp(24px, 3vw, 34px); line-height: 1.2; }
+.ie-section-title { margin: 0 0 18px; font-size: 19px; line-height: 1.35; }
+.ie-heading .ie-muted { margin-bottom: 5px; }
+.ie-muted { color: #546a60; margin: 0; font-size: 14px; }
+.ie-card, .ie-dialog { background: white; border: 1px solid #cfdcd4; border-radius: 12px; padding: 21px; }
+.ie-dialog { color: #22392f; width: min(660px, calc(100vw - 28px)); max-height: calc(100vh - 48px); }
+.ie-dialog::backdrop { background: rgb(20 40 30 / 48%); }
+.ie-form, .ie-question-form { display: grid; gap: 16px; }
+.ie-question-form .ie-section-title { margin: 0; }
+.ie-fields, .ie-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px 18px; }
+.ie-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ie-wide { grid-column: 1 / -1; }
+.ie-label, .ie-fact dt { font-size: 13px; color: #546a60; font-weight: 650; }
+.ie-field input, .ie-field select, .ie-field textarea {
+  width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid #aebfb5;
+  border-radius: 6px; color: #22392f; background: white; font: inherit; box-sizing: border-box;
+}
+.ie-field textarea { resize: vertical; }
+.ie-button, .ie-record-link {
+  border: 1px solid #b5c6bc; border-radius: 7px; background: white; color: #215d48;
+  padding: 8px 12px; font: inherit; font-weight: 600; line-height: 1.35; text-decoration: none; cursor: pointer;
+}
+.ie-button:hover, .ie-record-link:hover { background: #eff5f0; }
+.ie-button.ie-primary { background: #215d48; border-color: #215d48; color: white; }
+.ie-button.ie-primary:hover { background: #164735; }
+.ie-button.ie-danger { color: #954037; }
+.ie-back { justify-self: start; }
+.ie-button:disabled { opacity: .6; cursor: default; }
+.interview-editor :focus-visible { outline: 3px solid #67977d; outline-offset: 2px; }
+.ie-error { margin: 0; padding: 10px 13px; border-radius: 6px; color: #8b322c; background: #fff0ec; }
+.ie-facts, .ie-q-facts { margin: 0; }
+.ie-fact { display: grid; gap: 3px; align-content: start; }
+.ie-fact dd, .ie-question h3 { margin: 0; white-space: pre-wrap; }
+.ie-q-facts { display: grid; gap: 11px; }
+.ie-questions { display: grid; gap: 14px; }
+.ie-questions:not(:empty) { margin-top: 12px; }
+.ie-question { display: grid; align-content: start; gap: 10px; padding: 15px; border-radius: 8px; background: #f5f8f5; }
+.ie-question h3 { font-size: 16px; line-height: 1.5; }
+.ie-question .ie-button { font-size: 13px; }
+@media (max-width: 600px) {
+  .ie-fields, .ie-facts { grid-template-columns: 1fr; }
+  .ie-dialog, .ie-card { padding: 15px; }
+}

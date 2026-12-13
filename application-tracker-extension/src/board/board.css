@@ -176,6 +176,19 @@ h1 {
   font-weight: 700;
 }
 
+.record-interview-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+
+.record-interview-links a, .actions a:not(.primary-action) {
+  color: #166534;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .board-card-meta {
   display: grid;
   gap: 4px;

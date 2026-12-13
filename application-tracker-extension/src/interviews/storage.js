@@ -3,7 +3,7 @@ import { requestStorageMutation } from "../storageClient.js";
 import { createInterview, createQuestion, validateInterview, validateQuestion, INTERVIEW_ROUNDS } from "./model.js";
 import { INTERVIEWS_SCHEMA_VERSION, UPGRADE_MESSAGE, readInterviewState } from "./state.js";
 
-const relatedKeys = ["interviews", "interviewQuestions", "interviewTranscripts", "interviewReviewRuns"];
+export const relatedKeys = ["interviews", "interviewQuestions", "interviewTranscripts", "interviewReviewRuns"];
 const metadata = ["id", "version", "createdAt", "updatedAt", "source"];
 
 function fieldsObject(value, forbidden = []) {
@@ -144,13 +144,25 @@ async function detachRecord(storage, recordId) {
   requireId(recordId);
   const state = await readInterviewState(storage, { writable: true, keys: ["interviews", "interviewQuestions"] });
   const ids = new Set(state.interviews.filter((item) => item.recordId === recordId).map((item) => item.id));
-  if (ids.size) {
-    await storage.set({
-      interviews: state.interviews.map((item) => ids.has(item.id) ? updateEntity(item, { recordId: null }, validateInterview) : item),
-      interviewQuestions: state.interviewQuestions.map((item) => ids.has(item.interviewId) ? updateEntity(item, { recordId: null }, validateQuestion) : item)
-    });
-  }
+  if (ids.size) await storage.set(detachInterviewLinks(state, ids));
   return ids.size;
+}
+
+export function detachInterviewLinks(state, ids) {
+  return {
+    interviews: state.interviews.map((item) => ids.has(item.id) ? updateEntity(item, { recordId: null }, validateInterview) : item),
+    interviewQuestions: state.interviewQuestions.map((item) => ids.has(item.interviewId) ? updateEntity(item, { recordId: null }, validateQuestion) : item)
+  };
+}
+
+export function removeInterviewLinks(state, ids) {
+  const write = { interviews: state.interviews.filter((item) => !ids.has(item.id)) };
+  for (const key of relatedKeys.slice(1)) {
+    const kept = state[key].filter((item) => !ids.has(item.interviewId));
+    if (kept.length !== state[key].length) write[key] = kept;
+  }
+  // A sync tombstone survives deletion so this round cannot be recreated by a status change.
+  return write;
 }
 
 async function deleteInterviews(storage, mutation) {
@@ -160,15 +172,7 @@ async function deleteInterviews(storage, mutation) {
   const targets = single ? [findEntity(state.interviews, mutation.id)] : state.interviews.filter((item) => item.recordId === mutation.recordId);
   if (single && Object.hasOwn(mutation, "baseVersion")) checkVersion(targets[0], mutation.baseVersion);
   const ids = new Set(targets.map((item) => item.id));
-  if (ids.size) {
-    const write = { interviews: state.interviews.filter((item) => !ids.has(item.id)) };
-    for (const key of ["interviewQuestions", "interviewTranscripts", "interviewReviewRuns"]) {
-      const kept = state[key].filter((item) => !ids.has(item.interviewId));
-      if (kept.length !== state[key].length) write[key] = kept;
-    }
-    // A sync tombstone survives deletion so this round cannot be recreated by a status change.
-    await storage.set(write);
-  }
+  if (ids.size) await storage.set(removeInterviewLinks(state, ids));
   return ids.size;
 }
 
@@ -183,6 +187,16 @@ export async function applyInterviewMutation(storage, mutation) {
     case "question.patch":
     case "question.delete": return changeQuestion(storage, mutation);
     case "interviews.info": return listStatus(await readInterviewState(storage, { keys: [] }));
+    case "interviews.index": {
+      const state = await readInterviewState(storage, { keys: ["interviews"] });
+      const summary = listItems(state, "interviews", {}, []);
+      const fields = ["id", "recordId", "round", "roundLabel", "roundSeq", "date", "time", "timezone", "format",
+        "status", "outcome", "createdAt", "updatedAt", "version"];
+      // Records and board cards need dates and labels, never the interview notes.
+      summary.items = summary.items.filter(item => typeof item.id === "string" && item.id.trim())
+        .map(item => Object.fromEntries(fields.map(key => [key, item[key]])));
+      return summary;
+    }
     case "interviews.list": {
       const state = await readInterviewState(storage, { keys: ["interviews"] });
       return listItems(state, "interviews", mutation.filters, ["id", "recordId", "round", "status", "outcome", "format", "language", "source"]);
@@ -201,6 +215,7 @@ export async function applyInterviewMutation(storage, mutation) {
 }
 
 export const listInterviews = (filters = {}) => requestStorageMutation({ operation: "interviews.list", filters });
+export const listInterviewIndex = () => requestStorageMutation({ operation: "interviews.index" });
 export const listInterviewsByRecord = (recordId) => listInterviews({ recordId });
 export const listQuestions = (filters = {}) => requestStorageMutation({ operation: "questions.list", filters });
 export const nextRoundSeq = (recordId, round) => requestStorageMutation({ operation: "interviews.nextRoundSeq", recordId, round });

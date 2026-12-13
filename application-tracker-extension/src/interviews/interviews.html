@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>面试 · Application Tracker</title>
+  <link rel="stylesheet" href="interviews.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header class="app-header"><div class="app-bar">
+    <a class="brand" href="../records/records.html" aria-label="Application Tracker 投递记录"><span aria-hidden="true" class="brand-mark">✓</span>Application Tracker</a>
+    <nav aria-label="投递管理"><a href="../records/records.html">投递记录</a><a href="../board/board.html">投递看板</a><a href="interviews.html" aria-current="page">面试</a></nav>
+  </div></header>
+  <main class="shell">
+    <p id="notice" role="status" hidden></p>
+    <p id="schemaWarning" role="alert" hidden></p>
+    <div id="listView">
+      <header class="page-intro"><div><h1>面试</h1><p id="summary" class="muted" aria-live="polite">正在读取面试…</p></div>
+        <div class="intro-actions"><button id="importMeetings" type="button" disabled>从投递记录导入</button><button id="newMeeting" class="primary" type="button" disabled><span aria-hidden="true">＋</span>新建面试</button></div>
+      </header>
+      <section class="list-card" aria-label="面试列表">
+        <div id="statusTabs" class="status-tabs" role="group" aria-label="按面试状态筛选"></div>
+        <div class="toolbar"><label class="search"><span aria-hidden="true" class="search-mark"></span><span class="sr-only">搜索公司或岗位</span><input id="search" type="search" placeholder="搜索公司或岗位"></label>
+          <button type="button" id="filtersToggle" aria-controls="filters" aria-expanded="false">筛选</button>
+          <button type="button" id="clearFilters" class="quiet" hidden>清除筛选</button>
+        </div>
+        <div id="filters" class="filters" hidden>
+          <label>投递类型<select id="applicationType"></select></label>
+          <label>面试轮次<select id="roundFilter"></select></label>
+          <label>面试结果<select id="outcomeFilter"></select></label>
+          <label>开始日期<input type="date" id="dateFrom"></label>
+          <label>结束日期<input type="date" id="dateTo"></label>
+        </div>
+        <div id="results" aria-busy="true">
+          <table id="listTable" hidden><thead><tr><th scope="col">公司与岗位</th><th scope="col">面试轮次</th><th scope="col">日期与时间</th><th scope="col">状态</th><th scope="col">结果</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead><tbody id="meetingRows"></tbody></table>
+          <div id="empty" class="empty" hidden><h2 id="emptyTitle"></h2><p id="emptyHelp"></p></div>
+        </div>
+      </section>
+    </div>
+    <div id="editorView" hidden></div>
+  </main>
+
+  <dialog id="historyDialog" aria-labelledby="historyTitle">
+    <div class="dialog-head"><div><h2 id="historyTitle">从投递记录导入</h2><p>勾选要处理的轮次，并确认每场面试是否举行。</p></div><button type="button" id="closeHistory" class="close" aria-label="关闭导入预览">×</button></div>
+    <div id="historyFeedback" role="status"></div>
+    <div id="bulkChoices" class="bulk-choices" hidden>
+      <label class="check"><input type="checkbox" id="allCandidates">全选候选</label>
+      <label>批量设置<select id="bulkHeld" disabled></select></label>
+    </div>
+    <div id="candidates"></div>
+    <div class="dialog-foot"><span id="selectionInfo" aria-live="polite"></span><button type="button" id="cancelHistory">取消</button><button id="confirmHistory" type="button" class="primary" disabled>确认导入</button></div>
+  </dialog>
+  <script type="module" src="interviews.js"></script>
+</body>
+</html>
